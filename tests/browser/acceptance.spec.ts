@@ -102,10 +102,10 @@ test('high quality reflections, cockpit mirrors and car render without shader er
   expect((await inspect(page)).chunks).toBe(14); expect((await inspect(page)).modelReady).toBe(true); expect((await inspect(page)).view).toBe('cockpit'); expect(errors).toEqual([]);
 });
 
-test('world streaming releases resources over a 100 km window sweep',async({page})=>{
-  test.setTimeout(150000);await setup(page);await page.setViewportSize({width:320,height:200});await page.clock.install();await page.clock.pauseAt(new Date());await page.goto('/?qa&seed=SOAK');await waitForDrive(page);await page.clock.runFor(34);
+for(const quality of ['low','high']as const)test(`world streaming releases resources over a 100 km window sweep (${quality})`,async({page})=>{
+  test.setTimeout(150000);await page.addInitScript(quality=>localStorage.setItem('chillwave-drive:settings:v1',JSON.stringify({quality,density:'low',musicEnabled:false})),quality);await page.setViewportSize({width:320,height:200});await page.clock.install();await page.clock.pauseAt(new Date());await page.goto('/?qa&seed=SOAK');await waitForDrive(page);await page.clock.runFor(34);
   const counts=await page.evaluate(()=>{const out=[];for(let i=0;i<80;i++)out.push(window.__drive.streamAt(i*1320));return out;});
-  console.log('100 km stream resource range',JSON.stringify({geometries:[Math.min(...counts.map(c=>c.geometries)),Math.max(...counts.map(c=>c.geometries))],textures:[Math.min(...counts.map(c=>c.textures)),Math.max(...counts.map(c=>c.textures))]}));
+  console.log('100 km stream resource range',JSON.stringify({quality,geometries:[Math.min(...counts.map(c=>c.geometries)),Math.max(...counts.map(c=>c.geometries))],textures:[Math.min(...counts.map(c=>c.textures)),Math.max(...counts.map(c=>c.textures))]}));
   expect(counts.every(c=>c.chunks===14)).toBe(true);const first=counts.slice(10,30),last=counts.slice(-20);expect(Math.max(...last.map(c=>c.geometries))).toBeLessThanOrEqual(Math.max(...first.map(c=>c.geometries))+20);expect(Math.max(...last.map(c=>c.textures))).toBeLessThanOrEqual(Math.max(...first.map(c=>c.textures))+8);
 });
 

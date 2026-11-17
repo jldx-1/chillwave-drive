@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { TexturePass } from 'three/addons/postprocessing/TexturePass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -8,17 +9,31 @@ import { CITY_MIST_START } from './atmosphere';
 import type { Quality } from './config';
 export class Presentation {
   readonly composer: EffectComposer;
+  readonly sceneTarget:THREE.WebGLRenderTarget;
   private renderPass: RenderPass;
+  private resolvePass:TexturePass;
   private ao: GTAOPass;
   private bloom: UnrealBloomPass;
   private sampleLimit: number;
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, private camera: THREE.PerspectiveCamera) {
     // Canvas antialiasing does not apply to the composer's offscreen scene buffers.
     this.sampleLimit = Math.min(4, renderer.capabilities.maxSamples);
-    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: this.sampleLimit });
-    target.depthTexture=new THREE.DepthTexture(1,1,THREE.UnsignedIntType);
+    this.sceneTarget=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,samples:this.sampleLimit});
+    this.sceneTarget.depthTexture=new THREE.DepthTexture(1,1,THREE.UnsignedIntType);
+    // Geometry keeps MSAA. Full-screen effects consume a resolved image and need no multisample/depth buffers.
+    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer:false });
     this.composer = new EffectComposer(renderer, target);
-    this.renderPass = new RenderPass(scene, camera); this.composer.addPass(this.renderPass);
+    this.renderPass = new RenderPass(scene, camera);
+    this.resolvePass=new TexturePass(this.sceneTarget.texture);
+    const renderScene=this.renderPass.render.bind(this.renderPass);
+    this.renderPass.render=(renderer,write,read,delta,mask)=>{
+      const screen=this.renderPass.renderToScreen;this.renderPass.renderToScreen=false;
+      try {
+        renderScene(renderer,write,this.sceneTarget,delta,mask);
+        this.resolvePass.renderToScreen=screen;this.resolvePass.render(renderer,write,read,delta,mask);
+      } finally {this.renderPass.renderToScreen=screen;}
+    };
+    this.composer.addPass(this.renderPass);
     // Reuse resolved scene depth instead of drawing the entire city again for a normal/depth buffer.
     this.ao = new GTAOPass(scene,camera,320,200);
     this.ao.updateGtaoMaterial({radius:2,thickness:1.5,samples:16});
@@ -43,7 +58,8 @@ export class Presentation {
        float lightProtection=smoothstep(.02,.12,max(sceneLight.r,max(sceneLight.g,sceneLight.b)));
        gl_FragColor=vec4(mix(vec3(1.),texel.rgb,intensity*(1.-lightProtection)),texel.a);`);
     this.ao.render=(renderer,write,read,delta,mask)=>{
-      this.ao.setGBuffer(read.depthTexture!);
+      this.ao.setGBuffer(this.sceneTarget.depthTexture!);
+      this.ao.depthRenderMaterial.uniforms.tDepth.value=this.sceneTarget.depthTexture;
       this.ao.blendMaterial.uniforms.tScene.value=read.texture;
       renderAO(renderer,write,read,delta,mask);
     };
@@ -52,7 +68,8 @@ export class Presentation {
   }
   configure(quality: Quality, width: number, height: number, ratio: number): void {
     const samples = Math.min(quality === 'high' || quality === 'ultra' ? 4 : 2, this.sampleLimit);
-    for (const target of [this.composer.renderTarget1, this.composer.renderTarget2]) if (target.samples !== samples) { target.dispose(); target.samples = samples; }
+    if(this.sceneTarget.samples!==samples){this.sceneTarget.dispose();this.sceneTarget.samples=samples;}
+    this.sceneTarget.setSize(Math.max(1,Math.floor(width*ratio)),Math.max(1,Math.floor(height*ratio)));
     this.composer.setPixelRatio(ratio); this.composer.setSize(width, height);
     this.ao.enabled = quality === 'ultra' || quality === 'high'; this.ao.setSize(Math.max(1, Math.floor(width * ratio / 2)), Math.max(1, Math.floor(height * ratio / 2)));
     this.bloom.enabled = quality !== 'low' && quality !== 'potato';
@@ -67,8 +84,9 @@ export class Presentation {
     this.ao.depthRenderMaterial.uniforms.cameraFar.value = this.camera.far;
     this.composer.render();
   }
+  dispose():void {this.composer.passes.forEach(pass=>pass.dispose());this.composer.dispose();this.resolvePass.dispose();this.sceneTarget.dispose();}
   get diagnostics() {
-    return { samples: this.composer.renderTarget1.samples, ao: this.ao.enabled,
+    return { samples: this.sceneTarget.samples, ao: this.ao.enabled,
       projectionMatches: this.ao.gtaoMaterial.uniforms.cameraProjectionMatrix.value.equals(this.camera.projectionMatrix) &&
         this.ao.gtaoMaterial.uniforms.cameraProjectionMatrixInverse.value.equals(this.camera.projectionMatrixInverse),
       near: this.ao.gtaoMaterial.uniforms.cameraNear.value };

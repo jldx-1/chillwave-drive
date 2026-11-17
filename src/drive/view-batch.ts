@@ -16,6 +16,7 @@ export class ViewBatch extends THREE.Group {
   private submissions=new WeakMap<THREE.Camera,number>();
   private views=new Map<number,CameraView>();
   private current:CameraView;
+  private shadowMaterial?:THREE.MeshBasicMaterial;
   private projection=new THREE.Matrix4();private view=new THREE.Matrix4();private frustum=new THREE.Frustum();
   private sphere=new THREE.Sphere();private scratchMatrix=new THREE.Matrix4();private box=new THREE.Box3();
   constructor(geometry:THREE.BufferGeometry,material:THREE.Material,readonly maxInstanceCount=256) {
@@ -44,6 +45,18 @@ export class ViewBatch extends THREE.Group {
     const view:CameraView={mesh,ids:new Int32Array(this.maxInstanceCount),count:-1,capacity:Math.min(4,this.maxInstanceCount),revision:-1};
     if(key===5){mesh.onBeforeRender=()=>{mesh.count=0;};mesh.onBeforeShadow=()=>{mesh.count=view.count;};}
     this.views.set(key,view);this.add(mesh);return view;
+  }
+  private shadowOnlyMaterial():THREE.MeshBasicMaterial {
+    if(!this.shadowMaterial){
+      const proxy=new THREE.MeshBasicMaterial({fog:false,toneMapped:false});
+      proxy.name='shadow-only-proxy';
+      // The color pass has zero instances. Forward every option consumed by Three's depth-material
+      // builder, while avoiding PBR/light-program setup for this otherwise empty color submission.
+      for(const name of ['visible','side','shadowSide','wireframe','alphaMap','alphaTest','alphaToCoverage','map','clipShadows','clippingPlanes','clipIntersection','displacementMap','displacementScale','displacementBias','wireframeLinewidth','linewidth'])
+        Object.defineProperty(proxy,name,{configurable:true,get:()=>Reflect.get(this.material,name)});
+      this.shadowMaterial=proxy;
+    }
+    return this.shadowMaterial;
   }
   get instanceMatrix():THREE.InstancedBufferAttribute{return this.current.mesh.instanceMatrix;}
   invalidateGPU():void {for(const view of this.views.values()){view.revision=-1;view.mesh.instanceMatrix.needsUpdate=true;}}
@@ -78,7 +91,7 @@ export class ViewBatch extends THREE.Group {
       const record=this.records[i];record.z=-(matrix[2]*x+matrix[6]*y+matrix[10]*z+matrix[14]);this.list.push(record);
     }
     this.list.sort(this.material.transparent?(a,b)=>b.z-a.z:(a,b)=>a.z-b.z);
-    this.submissions.set(camera,this.list.length);view.mesh.matrixWorld.copy(this.matrixWorld);view.mesh.material=this.material;
+    this.submissions.set(camera,this.list.length);view.mesh.matrixWorld.copy(this.matrixWorld);view.mesh.material=key===5?this.shadowOnlyMaterial():this.material;
     let changed=view.revision!==this.revision||view.count!==this.list.length;
     if(!changed)for(let i=0;i<this.list.length;i++)if(view.ids[i]!==this.list[i].index){changed=true;break;}
     if(changed) {
@@ -104,5 +117,5 @@ export class ViewBatch extends THREE.Group {
     this.boundingBox??=new THREE.Box3();this.boundingBox.makeEmpty();
     for(let i=0;i<this.used;i++){this.getMatrixAt(i,this.scratchMatrix);this.box.copy(this.geometry.boundingBox!).applyMatrix4(this.scratchMatrix);this.boundingBox.union(this.box);}
   }
-  dispose():this {for(const view of this.views.values()){view.mesh.dispose();view.mesh.geometry.dispose();}this.views.clear();this.geometry.dispose();this.clear();return this;}
+  dispose():this {for(const view of this.views.values()){view.mesh.dispose();view.mesh.geometry.dispose();}this.views.clear();this.shadowMaterial?.dispose();this.geometry.dispose();this.clear();return this;}
 }

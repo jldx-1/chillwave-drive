@@ -1,4 +1,6 @@
 import { InfrastructureBatches } from './infrastructure-batches';
+import { PassMaterials } from './pass-materials';
+import { withSceneMatrices } from './matrix-updates';
 import { ChunkStreamer } from './chunk-streamer';
 import { describeChunkMaterials,unpackChunk } from './chunk-codec';
 import { FrameProfiler } from './frame-profiler';
@@ -98,6 +100,7 @@ export class DriveScene {
   private cityLighting = new CityLighting();
   private aerialTraffic = new AerialTraffic(this.cityMaterials);
   private atmosphere=new CityAtmosphere();
+  private passMaterials=new PassMaterials();
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.profiler=new FrameProfiler(this.renderer.getContext() as WebGL2RenderingContext);
@@ -105,7 +108,9 @@ export class DriveScene {
       const shadows=this.renderer.shadowMap.autoUpdate&&this.sunLighting.light.castShadow;
       if(shadows)this.sunLighting.light.shadow.updateMatrices(this.sunLighting.light);
       ViewBatch.prepare(this.renderer,this.scene,camera,shadows?this.sunLighting.light.shadow.camera:undefined);
+      if(this.quality!=='low'&&this.quality!=='potato')this.passMaterials.apply(this.scene,camera);
     };
+    this.scene.onAfterRender=()=>this.passMaterials.restore();
     canvas.addEventListener('webglcontextrestored',()=>{this.profiler.restore();this.scene.traverse(object=>{if(object instanceof ViewBatch)object.invalidateGPU();});});
     this.rearCamera.userData.viewBatchSlot=3;this.sunLighting.light.shadow.camera.userData.viewBatchSlot=1;
     this.renderer.info.autoReset = false;
@@ -459,21 +464,24 @@ export class DriveScene {
     camera.userData.viewBatchSlot=0;
     this.profiler.begin();
     this.renderer.info.reset();
-    if (mirror) {
-      this.mirrorFrames++;
-      const direction = this.mirrorDirection.set(0, 0, 1).applyQuaternion(this.player.group.quaternion);
-      this.rearCamera.position.copy(this.player.group.position).addScaledVector(direction, 2.4); this.rearCamera.position.y = this.player.group.position.y + 1.35;
-      this.rearCamera.lookAt(this.mirrorFocus.copy(this.rearCamera.position).addScaledVector(direction, 90));
-      const reflective = this.reflector.visible, playerVisible = this.player.group.visible;
-      this.reflector.visible = false; this.player.group.visible = false;
-      const target = this.renderer.getRenderTarget(), shadows = this.renderer.shadowMap.autoUpdate;
-      this.renderer.shadowMap.autoUpdate = false;
-      try { this.renderer.setRenderTarget(this.rearTarget); this.renderer.render(this.scene, this.rearCamera); }
-      finally { this.renderer.setRenderTarget(target); this.renderer.shadowMap.autoUpdate = shadows; this.player.group.visible = playerVisible; this.reflector.visible = reflective; }
-    }
-    if (!this.post) { this.post = new Presentation(this.renderer, this.scene, camera); this.post.configure(this.quality, this.renderWidth, this.renderHeight, this.pixelRatio); }
-    if (this.quality === 'low' || this.quality === 'potato') this.renderer.render(this.scene, camera); else this.post.render();
-    this.profiler.end();
+    try {
+      withSceneMatrices(this.scene,()=>{
+        if (mirror) {
+          this.mirrorFrames++;
+          const direction = this.mirrorDirection.set(0, 0, 1).applyQuaternion(this.player.group.quaternion);
+          this.rearCamera.position.copy(this.player.group.position).addScaledVector(direction, 2.4); this.rearCamera.position.y = this.player.group.position.y + 1.35;
+          this.rearCamera.lookAt(this.mirrorFocus.copy(this.rearCamera.position).addScaledVector(direction, 90));
+          const reflective = this.reflector.visible, playerVisible = this.player.group.visible;
+          this.reflector.visible = false; this.player.group.visible = false;
+          const target = this.renderer.getRenderTarget(), shadows = this.renderer.shadowMap.autoUpdate;
+          this.renderer.shadowMap.autoUpdate = false;
+          try { this.renderer.setRenderTarget(this.rearTarget); this.renderer.render(this.scene, this.rearCamera); }
+          finally { this.renderer.setRenderTarget(target); this.renderer.shadowMap.autoUpdate = shadows; this.player.group.visible = playerVisible; this.reflector.visible = reflective; }
+        }
+        if (!this.post) { this.post = new Presentation(this.renderer, this.scene, camera); this.post.configure(this.quality, this.renderWidth, this.renderHeight, this.pixelRatio); }
+        if (this.quality === 'low' || this.quality === 'potato') this.renderer.render(this.scene, camera); else this.post.render();
+      });
+    } finally {this.passMaterials.restoreAll();this.profiler.end();}
     this.aerialTraffic.inspectView(camera,this.origin);this.atmosphere.inspectView(camera);
     this.proceduralCity.inspectCamera(camera);
     this.viewCameras.capture([camera,...(mirror?[this.rearCamera]:[]),...(this.reflector.visible?[this.reflector.camera]:[])],

@@ -1,4 +1,5 @@
 import { automotiveFinish } from './automotive-materials';
+import { freezeMeshTransforms } from './matrix-updates';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cyberPlayerPrefab } from './cyber-prefabs';
@@ -214,9 +215,11 @@ export function rigCanonicalPlayer(source: THREE.Group, color: string): PlayerCa
   const get = (name: string) => { const node = group.getObjectByName(name); if (!node) throw new Error('Missing player rig node ' + name); return node; };
   const wheels = ['Wheel_FL', 'Wheel_RL', 'Wheel_FR', 'Wheel_RR'].map(name => get(name) as THREE.Group);
   const spins = wheels.map(w => (w.getObjectByName('Spin') ?? w.children[0]) as THREE.Group);
+  const steering=get('Steering') as THREE.Group,wipers=[get('Wiper_0'),get('Wiper_1')] as THREE.Group[];
+  freezeMeshTransforms(group,[...wheels,...spins,steering,...wipers]);
   const mirrorGeometry = (name: string) => { const node = get(name) as THREE.Mesh; node.removeFromParent(); return node.geometry; };
   return { group, scale: Number(group.userData.scale), eye: new THREE.Vector3().fromArray(group.userData.eye),
-    wheels, spins, steering: get('Steering') as THREE.Group, wipers: [get('Wiper_0'), get('Wiper_1')] as THREE.Group[],
+    wheels, spins, steering, wipers,
     mirror: mirrorGeometry('Mirror_Center'), sideMirrors: [mirrorGeometry('Mirror_Left'), mirrorGeometry('Mirror_Right')],
     damage, paint, lamps, headlamps, reverseLamps,turnLamps,windows, unique, owned: [] };
 }

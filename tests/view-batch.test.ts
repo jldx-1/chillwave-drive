@@ -11,6 +11,20 @@ function submit(batch:ViewBatch,camera:THREE.PerspectiveCamera) {
   batch.onBeforeRender({} as THREE.WebGLRenderer,new THREE.Scene(),camera,batch.geometry,batch.material,null!);
 }
 describe('camera-specific batched visibility',()=>{
+  it('keeps shadow depth options live without submitting PBR lighting for the empty color proxy',()=>{
+    const material=new THREE.MeshStandardMaterial({side:THREE.DoubleSide}),batch=new ViewBatch(new THREE.BoxGeometry(),material,8),root=new THREE.Group();
+    root.add(batch);batch.castShadow=true;batch.place(new THREE.Matrix4().makeTranslation(0,0,-12));batch.place(new THREE.Matrix4().makeTranslation(0,0,15));root.updateMatrixWorld(true);
+    const front=camera(),rear=camera(true);front.userData.viewBatchSlot=0;
+    ViewBatch.prepare({}as THREE.WebGLRenderer,root,front,rear);
+    const shadow=batch.children.find(o=>o.castShadow) as THREE.InstancedMesh;
+    const proxy=shadow.material as THREE.MeshBasicMaterial;expect(proxy).toBeInstanceOf(THREE.MeshBasicMaterial);expect(proxy.side).toBe(material.side);
+    material.alphaTest=.35;material.map=new THREE.Texture();material.clippingPlanes=[new THREE.Plane()];
+    expect(proxy.alphaTest).toBe(.35);expect(proxy.map).toBe(material.map);expect(proxy.clippingPlanes).toBe(material.clippingPlanes);
+    expect(shadow.count).toBe(1);shadow.onBeforeRender({}as THREE.WebGLRenderer,new THREE.Scene(),front,shadow.geometry,proxy,null!);expect(shadow.count).toBe(0);
+    shadow.onBeforeShadow({}as THREE.WebGLRenderer,new THREE.Scene(),front,rear,shadow.geometry,proxy,null!);expect(shadow.count).toBe(1);
+    expect(batch.visibleFor(front)).toBe(1);expect(batch.visibleFor(rear)).toBe(1);
+    let disposed=false;proxy.addEventListener('dispose',()=>disposed=true);batch.dispose();expect(disposed).toBe(true);material.map.dispose();material.dispose();
+  });
   it('builds separate command lists for front, rear and shadow views without changing transforms',()=>{
     const batch=new ViewBatch(new THREE.BoxGeometry(2,2,2),new THREE.MeshStandardMaterial(),8);
     const positions=[-12,-20,15,250];

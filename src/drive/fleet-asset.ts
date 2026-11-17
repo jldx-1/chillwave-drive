@@ -1,5 +1,7 @@
 import { ViewBatch } from './view-batch';
+import { fleetRenderSource, fleetSurfaceMaterial } from './fleet-surfaces';
 import { automotiveFinish } from './automotive-materials';
+import { freezeMeshTransforms } from './matrix-updates';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { VEHICLE_CATALOG, type FleetKind } from './vehicle-catalog';
@@ -19,6 +21,8 @@ export interface FleetRig {
 }
 const sources = new Map<string, Promise<THREE.Group>>();
 const decoded = new Map<string, THREE.Group>();
+// Authored surfaces live as long as the shared prefab buffers. Only paint and animated lamps need per-car state.
+const sharedFinishes=new WeakMap<THREE.Material,(THREE.MeshPhysicalMaterial|undefined)[]>();
 const keys=CYBER_MODEL_IDS;
 export const fleetKind = (kind: string): FleetKind => kind === 'van' ? 'truck' : kind as FleetKind;
 export function fleetPath(kind: FleetKind, lod: VehicleLOD = 0): string {
@@ -33,11 +37,14 @@ export function fleetAsset(kind: FleetIdentity, lod: VehicleLOD = 0): Promise<TH
   return pending;
 }
 export async function preloadFleet(): Promise<void> {
-  await Promise.all(keys.map(kind => Promise.all([fleetAsset(kind, 0), fleetAsset(kind, 1), fleetAsset(kind, 2)])));
+  await Promise.all(keys.flatMap(kind=>([0,1,2] as const).map(async lod=>{
+    const source=await fleetAsset(kind,lod);
+    if(lod<2)fleetRenderSource(source);
+  })));
 }
 export function fleetDiagnostics() { return { models: decoded.size, requested: sources.size, categories: keys.length, ready: keys.every(k => decoded.has(k+':0')) }; }
 export function materialRole(m: THREE.Material): string { return String(m.userData.vehicleRole ?? m.userData.role ?? '').toLowerCase(); }
-/** Clone a cached authored prefab; geometry remains shared and dynamic materials are independent. */
+/** Clone a cached authored prefab; geometry and static finishes remain shared; paint and animated lamps are independent. */
 export function rigFleetCar(source: THREE.Group, kind: FleetIdentity, color: string): FleetRig {
   const group = source.clone(true), unique: THREE.Material[] = [], paint: THREE.MeshPhysicalMaterial[] = [];
   const lamps: FleetRig['lamps'] = { head: [], brake: [], turn: [], reverse: [], red: [], blue: [], amber: [] };
@@ -46,12 +53,15 @@ export function rigFleetCar(source: THREE.Group, kind: FleetIdentity, color: str
   group.traverse(o => {
     if (!(o instanceof THREE.Mesh)) return;
     const material = (original: THREE.Material) => {
+      if(original===fleetSurfaceMaterial)return fleetSurfaceMaterial;
       let m = materials.get(original); if (m) return m;
+      const role=materialRole(original),dynamic=role==='paint'||role in lamps;
+      const glazing=identity(kind)==='orbit'&&(role==='glass'||role==='window')?1:0;
+      if(!dynamic){const shared=sharedFinishes.get(original)?.[glazing];if(shared){materials.set(original,shared);return shared;}}
       m = new THREE.MeshPhysicalMaterial();
       if (original instanceof THREE.MeshStandardMaterial) THREE.MeshStandardMaterial.prototype.copy.call(m, original);
       else if (original instanceof THREE.MeshBasicMaterial) { m.color.copy(original.color); m.map = original.map; m.transparent = original.transparent; m.opacity = original.opacity; m.side = original.side; }
       m.userData = { ...original.userData }; m.name = original.name;
-      const role = materialRole(m);
       if (role === 'paint') {
         m.clearcoat = 1; m.clearcoatRoughness = .14; m.metalness = Math.max(.25, m.metalness); m.roughness = Math.min(.34, Math.max(.18, m.roughness));
         if (CYBER_VEHICLES[identity(kind)].emergency!=='police' && !m.map) m.color.set(color);
@@ -67,7 +77,7 @@ export function rigFleetCar(source: THREE.Group, kind: FleetIdentity, color: str
         m.emissiveIntensity = lamp === 'head' ? VEHICLE_LAMPS.head : lamp === 'brake' ? VEHICLE_LAMPS.tail : lamp==='amber'?.55:0; m.roughness = .18;
       }
       delete m.userData.automotiveFinish; automotiveFinish(m,role);
-      materials.set(original, m); unique.push(m); return m;
+      materials.set(original, m);if(dynamic)unique.push(m);else {const finishes=sharedFinishes.get(original)??[];finishes[glazing]=m;sharedFinishes.set(original,finishes);}return m;
     };
     o.material = Array.isArray(o.material) ? o.material.map(material) : material(o.material);
     o.castShadow = !(Array.isArray(o.material) ? o.material.some(m => m.transparent) : o.material.transparent); o.receiveShadow = true;
@@ -81,9 +91,12 @@ export function rigFleetCar(source: THREE.Group, kind: FleetIdentity, color: str
   body.name = 'SprungBody';
   for (const child of [...frame.children]) if (!wheels.includes(child)) body.add(child);
   frame.add(body);
-  return { group, body, wheelPhase: 0, wheels, spins, lamps, paint, unique, wheelRadius: CYBER_VEHICLES[identity(kind)].wheelRadius,model:identity(kind),trailer:group.getObjectByName('TrailerPivot') };
+  const animated=[...wheels,...spins],steering=group.getObjectByName('Steering'),trailer=group.getObjectByName('TrailerPivot');
+  if(steering)animated.push(steering);if(trailer)animated.push(trailer);
+  freezeMeshTransforms(group,animated);
+  return { group, body, wheelPhase: 0, wheels, spins, lamps, paint, unique, wheelRadius: CYBER_VEHICLES[identity(kind)].wheelRadius,model:identity(kind),trailer };
 }
-export async function buildFleetCar(kind: FleetIdentity, color: string, lod: VehicleLOD = 0): Promise<FleetRig> { return rigFleetCar(await fleetAsset(kind, lod), kind, color); }
+export async function buildFleetCar(kind: FleetIdentity, color: string, lod: VehicleLOD = 0): Promise<FleetRig> { return rigFleetCar(fleetRenderSource(await fleetAsset(kind, lod)), kind, color); }
 export function animateFleetRig(rig: FleetRig, dt: number, time: number, speed: number, steering: number, braking: boolean, police: boolean, signal: number = 0): void {
   rig.wheelPhase += speed * dt / rig.wheelRadius;
   rig.wheels.forEach(wheel=>wheel.rotation.y=wheel.userData.frontWheel||/Wheel_F[LR]/.test(wheel.name)?steering:0);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { describe, expect, it, vi } from 'vitest';
 import { Presentation } from '../src/drive/post';
 
@@ -10,19 +11,29 @@ function presentation(maxSamples = 4) {
   post.configure('high', 640, 400, 1);
   vi.spyOn(post.composer, 'render').mockImplementation(() => {});
   const ao = post.composer.passes.find(pass => pass instanceof GTAOPass)! as GTAOPass;
-  const dispose = () => { post.composer.passes.forEach(pass => pass.dispose()); post.composer.dispose(); };
+  const dispose = () => post.dispose();
   return { post, camera, ao, dispose };
 }
 
 describe('presentation stability', () => {
-  it('uses the current composer depth buffer without rendering city geometry a second time',()=>{
+  it('draws geometry once with MSAA and copies resolved HDR color into the effects chain',()=>{
+    const {post,dispose}=presentation(),pass=post.composer.passes.find(p=>p instanceof RenderPass)!;
+    const render=vi.fn(),target=vi.fn();
+    const renderer={setRenderTarget:target,render,clear:vi.fn(),getClearColor:(color:THREE.Color)=>color.set(0),getClearAlpha:()=>1,setClearColor:vi.fn(),setClearAlpha:vi.fn(),autoClear:true,autoClearColor:true,autoClearDepth:true,autoClearStencil:true} as unknown as THREE.WebGLRenderer;
+    pass.render(renderer,post.composer.renderTarget2,post.composer.renderTarget1,0,false);
+    expect(target.mock.calls.map(([value])=>value)).toEqual([post.sceneTarget,post.composer.renderTarget1]);
+    expect(render.mock.calls.filter(([object])=>object instanceof THREE.Scene)).toHaveLength(1);
+    expect(render).toHaveBeenCalledTimes(2);expect(post.sceneTarget.samples).toBe(4);expect(renderer.autoClear).toBe(true);
+    dispose();
+  });
+  it('uses resolved geometry depth through composer buffer swaps without drawing city geometry again',()=>{
     const {post,ao,dispose}=presentation(),render=vi.fn();
     const renderer={getClearColor:(color:THREE.Color)=>color.set(0),getClearAlpha:()=>1,setRenderTarget:vi.fn(),setClearColor:vi.fn(),setClearAlpha:vi.fn(),clear:vi.fn(),render,autoClear:true} as unknown as THREE.WebGLRenderer;
     for(const [read,write] of [[post.composer.renderTarget1,post.composer.renderTarget2],[post.composer.renderTarget2,post.composer.renderTarget1]]) {
-      expect(read.depthTexture).toBeInstanceOf(THREE.DepthTexture);
+      expect(post.sceneTarget.depthTexture).toBeInstanceOf(THREE.DepthTexture);
       ao.render(renderer,write,read,0,false);
-      expect(ao.gtaoMaterial.uniforms.tDepth.value).toBe(read.depthTexture);
-      expect(ao.pdMaterial.uniforms.tDepth.value).toBe(read.depthTexture);
+      expect(ao.gtaoMaterial.uniforms.tDepth.value).toBe(post.sceneTarget.depthTexture);
+      expect(ao.pdMaterial.uniforms.tDepth.value).toBe(post.sceneTarget.depthTexture);
       expect(ao.blendMaterial.uniforms.tScene.value).toBe(read.texture);
     }
     expect(render.mock.calls.length).toBeGreaterThan(0);
@@ -40,11 +51,14 @@ describe('presentation stability', () => {
     }
     dispose();
   });
-  it('antialiases both offscreen color buffers within the device sample limit', () => {
+  it('antialiases geometry within the device sample limit and keeps full-screen buffers single-sampled', () => {
     for (const maximum of [0, 2, 4, 8]) {
       const { post, dispose } = presentation(maximum);
-      expect(post.composer.renderTarget1.samples).toBe(Math.min(4, maximum));
-      expect(post.composer.renderTarget2.samples).toBe(Math.min(4, maximum));
+      expect(post.sceneTarget.samples).toBe(Math.min(4, maximum));
+      expect(post.composer.renderTarget1.samples).toBe(0);
+      expect(post.composer.renderTarget1.depthBuffer).toBe(false);
+      expect(post.composer.renderTarget2.samples).toBe(0);
+      expect(post.composer.renderTarget2.depthBuffer).toBe(false);
       expect(post.composer.renderTarget1.texture.type).toBe(THREE.HalfFloatType);
       dispose();
     }
@@ -52,6 +66,7 @@ describe('presentation stability', () => {
   it('uses whole AO texels at fractional display scale and after a quality change', () => {
     const { post, ao, dispose } = presentation();
     post.configure('high', 641, 401, 1.25);
+    expect([post.sceneTarget.width,post.sceneTarget.height]).toEqual([801,501]);
     expect(ao.gtaoRenderTarget.width).toBe(400); expect(ao.gtaoRenderTarget.height).toBe(250);
     expect(ao.gtaoMaterial.uniforms.resolution.value.toArray()).toEqual([400, 250]);
     post.configure('medium', 641, 401, 1.25); expect(ao.enabled).toBe(false);

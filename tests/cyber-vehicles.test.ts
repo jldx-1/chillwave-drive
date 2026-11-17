@@ -25,7 +25,7 @@ describe('authored futuristic fleet',()=>{
         expect(size.x,id).toBeGreaterThan(spec.width-.1);expect(size.x,id).toBeLessThan(spec.width+.35);
         expect(size.y,id).toBeGreaterThan(spec.height-.12);expect(size.y,id).toBeLessThan(spec.height+.45);
         const rig=rigFleetCar(source,id,spec.colors[0]);expect(rig.wheels.length,id).toBe(spec.axles.length*2);
-        if(id==='orbit')expect(rig.unique.some(m=>m.userData.vehicleRole==='glass'&&m.transparent)).toBe(true);
+        if(id==='orbit'){let glazing=false;rig.group.traverse(o=>{if(o instanceof THREE.Mesh&&!Array.isArray(o.material)&&o.material.userData.vehicleRole==='glass'&&o.material.transparent)glazing=true;});expect(glazing).toBe(true);}
         expect(rig.lamps.head.length,id).toBeGreaterThan(0);expect(rig.lamps.brake.length,id).toBeGreaterThan(0);
         expect(rig.paint.length,id).toBeGreaterThan(0);
         for(const wheel of rig.wheels){const b=new THREE.Box3().setFromObject(wheel);expect(b.min.y,id).toBeCloseTo(.012,2);}

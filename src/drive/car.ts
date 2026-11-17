@@ -89,6 +89,11 @@ export class CarVisual {
       display.position.set(-.335 * rig.scale, .825 * rig.scale, -.42 * rig.scale); body.add(display);
       this.mirror.geometry = rig.mirror; body.add(this.mirror);
       this.sideMirrors.forEach((m, i) => { m.geometry = rig.sideMirrors[i]; body.add(m); });
+      // Fill cockpit/body depth early so city pixels hidden by the dashboard can fail the GPU depth test.
+      rig.group.traverse(part=>{
+        if(part instanceof THREE.Mesh && !Array.isArray(part.material) && !part.material.transparent && part.material.depthWrite)
+          part.renderOrder=-1;
+      });
       this.assetReady = true;
     } catch { this.assetFailed = true; }
   }
