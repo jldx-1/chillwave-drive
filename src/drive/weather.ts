@@ -46,7 +46,7 @@ export class RainField {
     const vx = dt > 0 ? shiftX / dt : 0, vs = dt > 0 ? shiftS / dt : 0;
     if(this.anchor){this.anchor.x=x;this.anchor.s=s;}else this.anchor={x,s};
     const exposure = reduced ? .005 : RAIN.exposure;
-    const sin = Math.sin(yaw), cos = Math.cos(yaw), shelters = overpassesAt(s);
+    const sin = Math.sin(yaw), cos = Math.cos(yaw), shelters = [...overpassesAt(s), ...districtPassagesAt(s)];
     for (let i = 0; i < Math.min(this.count, activeCount); i++) {
       const j = i * 3, k = i * 6, fall = RAIN.fall * (.83 + (i % 13) / 39);
       let px = this.heads[j] - shiftX + (reduced ? 0 : RAIN.windX * dt);

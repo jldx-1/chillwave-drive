@@ -8,7 +8,7 @@ import {describeChunkMaterials,buildChunkMaterialPlaceholders,packChunk,unpackCh
 it('reconstructs worker streets, bridges, passages and animated median gates without changing geometry',()=>{
   const fields:Record<string,unknown>={leaves:Array.from({length:3},()=>new THREE.MeshStandardMaterial()),signRects:Array.from({length:32},()=>[0,0,1,1]),adRects:[]};
   const materials=new Proxy(fields,{get:(object,key:string)=>object[key]??(object[key]=new THREE.MeshStandardMaterial())}) as unknown as CityMaterials;
-  const asphalt=new THREE.MeshStandardMaterial(),ids=[0,6,10,15];
+  const asphalt=new THREE.MeshStandardMaterial(),ids=[0,4,6,7,10,15];
   const original=ids.map(id=>buildCityChunk(cityChunk('WORKER',id),materials,asphalt));
   const registry=describeChunkMaterials(materials,asphalt),worker=buildChunkMaterialPlaceholders(registry.schema);
   const equal=(a:PackedChunk,b:PackedChunk)=>{

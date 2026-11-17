@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Random } from '../core/random';
+import { drawMarketSigns } from './market-signs';
 import { neonSigns } from './neon-signs';
 import type { UVRect } from './world-geometry';
 const canvas = (size: number) => { const c = document.createElement('canvas'); c.width = c.height = size; return c; };
@@ -87,6 +88,7 @@ export class CityMaterials {
     const c = canvas(1024), a = c.getContext('2d')!;
     a.fillStyle = '#173f42'; a.fillRect(0, 0, 1024, 1024);
     signs.forEach((label, i) => { const x = (i % 4) * 256, y = Math.floor(i / 4) * 128; a.fillStyle = i < 16 ? ['#102b43', '#301338', '#151e43', '#342137'][i % 4] : '#24514c'; a.fillRect(x, y, 256, 128); a.strokeStyle = '#c8d6c2'; a.lineWidth = 2; a.strokeRect(x + 7, y + 11, 242, 106); a.fillStyle = '#e3e3cc'; a.font = `600 ${label.length > 17 ? 16 : 20}px sans-serif`; a.textAlign = 'center'; a.fillText(label, x + 128, y + 73, 234); this.signRects.push([x / 1024, 1 - (y + 128) / 1024, .25, .125]); });
+    drawMarketSigns(a);
     const map = texture(c); map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping; this.sign = new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: '#ffffff', emissiveIntensity: 1.2, roughness: .57 });
     for(const material of [this.shopGlass,this.palmLeaf,this.neutralLight,...this.leaves]) material.userData.castShadow=false;
     for (const m of [this.cyan, this.pink, this.violet]) { m.polygonOffset=true; m.polygonOffsetFactor=-1; m.polygonOffsetUnits=-1; }

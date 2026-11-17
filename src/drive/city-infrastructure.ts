@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { road } from './road';
+import { road, type Overpass } from './road';
 import type { UrbanBatch } from './world-geometry';
 import type { CityMaterials } from './world-materials';
 const v=(x:number,y:number,z:number)=>new THREE.Vector3(x,y,z);
@@ -61,6 +61,32 @@ export function skybridge(b:UrbanBatch,m:CityMaterials,p:Skybridge,start:number)
   b.panel(m.sign,4,y-1.45,z+p.depth/2+.43,9.7,1.9,0,m.signRects[16]);
   for(const x of [0,8]) b.box(m.steel,x,y-.6,z+p.depth/2+.2,.1,1.8,.1);
 }
+/** Cantilevered awning at the market entrance. All feet and counters sit on the outer verge. */
+export function marketCanopy(b:UrbanBatch,m:CityMaterials,p:Overpass,start:number):void {
+  const z = start - p.s, outer = p.x + p.width/2, bottom = p.underside, top = bottom + p.thickness;
+  b.box(m.dark,p.x,bottom+.3,z,p.width,.6,p.length);
+  const bay = p.width / 3;
+  for (let i=0;i<3;i++) {
+    const x = p.x + (i-1)*bay;
+    b.tapered(m.landscape,x,bottom+.6,z,bay-.05,p.length,.4,.90);
+    for (const end of [-1,1]) {
+      const edge = z + end * (p.length/2+.03);
+      b.box(m.pink,x,bottom+.48,edge,bay-.16,.42,.12);
+      b.box(m.pink,x,bottom+.16,edge,bay-.74,.26,.12);
+    }
+  }
+  b.box(m.pink,p.x-p.width/2,top-.55,z,.13,.23,p.length);
+  for (const dz of [-7,0,7]) {
+    b.box(m.steel,outer-.55,bottom/2,z+dz,.50,bottom,.65);
+    b.box(m.steel,p.x,bottom+.12,z+dz,p.width-.25,.22,.44);
+    b.box(m.light,p.x,bottom+.03,z+dz,p.width-2,.08,.22);
+    b.box(m.dark,outer-1.5,.62,z+dz,1.9,1.24,4.8);
+    b.box(m.amber,outer-1.5,1.3,z+dz,2.1,.16,5);
+    b.box(m.interior,outer-.55,2.1,z+dz,.3,1.6,4.6);
+    b.box(m.light,outer-1.55,2.96,z+dz,2.1,.12,4.8);
+  }
+}
+
 export function streetscape(b:UrbanBatch,m:CityMaterials,edge:number,side:number):void {
   const x=side*(edge-1.8);
   for(let ds=4;ds<120;ds+=4) b.box(m.dark,x,.126,-ds,2.9,.014,.025);

@@ -178,6 +178,6 @@ Browser tests serve the compiled site under both `/chillwave-drive/` and `/vapor
 
 See [GAME_PLAN.md](GAME_PLAN.md) for architecture, milestones and validation limits.
 
-City blocks use four closely packed building rows per side with 4 m plot gaps. Three neighborhood detours turn through market, foundry and canal blocks, pass beneath building arcades, and reconnect to the highway. Street geometry, parcel clearances, camera framing, minimap and police route following share the same curved road graph. Curvature-based speed limits keep traffic and pursuing police within the narrow streets.
+City blocks use four closely packed building rows per side with 4 m plot gaps. Three neighborhood detours turn through market, foundry and canal blocks, pass beneath building arcades, and reconnect to the highway. For Neon Market, look for the overhead magenta awning and right arrow about 220 m before the exit. The matching shoulder marker leads into a magenta canopy over three warm-lit stalls. The first exit starts at 800 m. Street geometry, parcel clearances, camera framing, minimap and police route following share the same curved road graph. Curvature-based speed limits keep traffic and pursuing police within the narrow streets.
 
 Q and E launch visible forward/rear homing missiles with a shared 5-second recharge. Targets remain in traffic until a swept projectile collision; rockets have bounded flight time and pooled exhaust trails. The shield follows the same interpolated render pose as the player, including jump height, and fades smoothly at expiry.

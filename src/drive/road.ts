@@ -187,14 +187,29 @@ export function overpassesAt(s: number): Overpass[] {
   return result;
 }
 
+/** The route identity, including repeated markets after an origin shift. */
+export function neonMarketExit(s:number):number | undefined {
+  const exit = Math.floor(s / road.interval) * road.interval + road.exitAt;
+  if (road.routeAt(exit)?.name === 'NEON MARKET WEAVE') return exit;
+}
+
+interface DistrictPassage extends Overpass { kind:'arcade'|'market-canopy' }
 /** Occupied upper floors span a clear city street, shared by rendering, rain and jump collisions. */
-export function districtPassagesAt(s:number):Overpass[] {
-  const result:Overpass[]=[];
+export function districtPassagesAt(s:number):DistrictPassage[] {
+  const result:DistrictPassage[]=[];
+  const marketExit = neonMarketExit(s);
+  if (marketExit !== undefined) {
+    const at = marketExit + 96;
+    if (Math.abs(at - s) <= 120) {
+      result.push({kind:'market-canopy', id:3000000 + Math.floor(at / road.interval),
+        s:at, x:road.branchCenter(at)! + 2, width:16.6, length:20, underside:6.8, thickness:1});
+    }
+  }
   for(let id=Math.floor(s/road.interval)-1;id<=Math.floor(s/road.interval)+1;id++) {
     const at=id*road.interval+road.exitAt+450*road.detourLength/900;
     if(Math.abs(at-s)>240)continue;
     const center=road.sampleDetour(at)!;
-    result.push({id:2000000+id,x:center.x,s:at,width:24,length:12,underside:8.8,thickness:7.2});
+    result.push({kind:'arcade',id:2000000+id,x:center.x,s:at,width:24,length:12,underside:8.8,thickness:7.2});
   }
   return result;
 }

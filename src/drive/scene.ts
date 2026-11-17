@@ -363,7 +363,7 @@ export class DriveScene {
     this.powerupVisuals.update(powerups, vehicle, this.origin, reduced,pose);
     this.missileVisuals.update(missiles,this.origin,alpha,reduced);
     for (const chunk of this.chunks.values()) for (const child of chunk.children) {
-      if(child.name==='breakable-sign'){const age=this.brokenSigns.get(child.userData.signId);if(age!==undefined){child.rotation.x=Math.min(1.45,age*3);child.position.y=8.1-Math.min(6.8,age*age*7);}continue;}
+      if(child.name==='breakable-sign'){const age=this.brokenSigns.get(child.userData.signId);if(age!==undefined){child.rotation.x=Math.min(1.45,age*3);child.position.y=Math.max(1.3,child.userData.centerY-age*age*7);}continue;}
       if(child.userData.detailTier) {
         this.updateCatalogDetail(child,chunk,pose.s,pose.x);
         continue;

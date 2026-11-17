@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { Random } from '../core/random';
 import { road, districtPassagesAt } from './road';
 import { jumpRamps } from './jump-ramps';
+import { marketSignRect } from './market-signs';
 import { roadSignForChunk } from './environment-collisions';
 import { medianGate } from './median';
 import { CITY_CHUNK, GROUND_HALF_WIDTH, type CityChunkSpec } from './world-layout';
 import { UrbanBatch } from './world-geometry';
-import { streetLamp, skybridge, bridgeForChunk, streetscape } from './city-infrastructure';
+import { streetLamp, marketCanopy, skybridge, bridgeForChunk, streetscape } from './city-infrastructure';
 import { tree, palm } from './vegetation';
 import { CityMaterials } from './world-materials';
 const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -91,8 +92,15 @@ function highway(b: UrbanBatch, m: CityMaterials, spec: CityChunkSpec, asphalt: 
       const t=i/4;b.beam(m.amber,vec(ramp.x-.8,ramp.height*t+.13,z+ramp.length*(1-t)),vec(ramp.x+.8,ramp.height*t+.13,z+ramp.length*(1-t)),.045,6);
     }
   }
-  if (spec.id % 3 === 1) {
-    b.cylinder(m.steel, 17.8, 4.7, -96, .13, 9.4); b.box(m.steel, 7, 9.2, -96, 22, .2, .2);
+  const sign = roadSignForChunk(spec.id);
+  if (sign) {
+    const z = start - sign.s;
+    if (sign.face === 'market-turn') {
+      b.box(m.steel,sign.x,sign.top/2,z-.18,.26,sign.top,.32);
+    } else {
+      b.cylinder(m.steel,17.8,4.7,z,.13,9.4);
+      b.box(m.steel,7,9.2,z,22,.2,.2);
+    }
   }
 }
 export function buildCityChunk(spec: CityChunkSpec, m: CityMaterials, asphalt: THREE.Material): THREE.Group {
@@ -122,6 +130,10 @@ export function buildCityChunk(spec: CityChunkSpec, m: CityMaterials, asphalt: T
   }
   for(const p of spec.parcels) b.box(m.pavement,p.x,-.04,-(p.s-spec.start),p.width+.8,.05,p.depth+.8);
   for(const passage of districtPassagesAt(spec.start+60).filter(p=>Math.floor(p.s/CITY_CHUNK)===spec.id)) {
+    if (passage.kind === 'market-canopy') {
+      marketCanopy(b,m,passage,spec.start);
+      continue;
+    }
     const z=-(passage.s-spec.start),x=passage.x;
     for(const side of [-1,1]) {
       b.box(m.concrete,x+side*8.8,passage.underside/2,z,3.2,passage.underside,passage.length);
@@ -159,8 +171,15 @@ export function buildCityChunk(spec: CityChunkSpec, m: CityMaterials, asphalt: T
   const group = b.build(); group.name = `city-chunk-${spec.id}`; group.userData.parcels = spec.parcels.length; group.userData.district = spec.district; group.userData.skybridge = bridge?.type ?? null;
   group.userData.catalogIds=spec.parcels.flatMap(p=>p.assetId?[p.assetId]:[]);
   const sign=roadSignForChunk(spec.id);
-  if(sign){const signBatch=new UrbanBatch();signBatch.panel(m.sign,0,0,0,sign.width,1.8,0,m.signRects[sign.width===6?18:16]);
-    const signGroup=signBatch.build();signGroup.name='breakable-sign';signGroup.userData.signId=sign.id;signGroup.position.set(sign.x,8.1,-95.8);group.add(signGroup);}
+  if(sign) {
+    const signBatch = new UrbanBatch(), height = sign.top-sign.bottom, centerY = (sign.top+sign.bottom)/2;
+    const rect = sign.face === 'market-approach' ? marketSignRect('approach') :
+      sign.face === 'market-turn' ? marketSignRect('turn') : m.signRects[sign.face==='service'?18:16];
+    signBatch.panel(m.sign,0,0,0,sign.width,height,0,rect);
+    const signGroup=signBatch.build();
+    signGroup.name='breakable-sign'; signGroup.userData.signId=sign.id; signGroup.userData.centerY=centerY;
+    signGroup.position.set(sign.x,centerY,spec.start-sign.s+.2); group.add(signGroup);
+  }
   const gate = medianGate(spec.start, 0);
   if (gate.start >= spec.start && gate.start < spec.start + CITY_CHUNK) {
     const moving = new THREE.Group(); moving.name = 'median-gate'; moving.userData.s = gate.start;
