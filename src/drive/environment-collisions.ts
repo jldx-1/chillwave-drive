@@ -1,18 +1,20 @@
-import { road, neonMarketExit, overpassesAt, districtPassagesAt } from './road';
+import { road, upcomingDistrict, type ExitLandmark, overpassesAt, districtPassagesAt } from './road';
 import type { Vehicle } from './vehicle';
 import { bridgeForChunk } from './city-infrastructure';
 
-export interface RoadSign { id:number; x:number; s:number; width:number; bottom:number; top:number; face:'expressway'|'service'|'market-approach'|'market-turn' }
+export type RoadSign = {id:number; x:number; s:number; width:number; bottom:number; top:number} & (
+  {face:'expressway'|'service'; landmark?:undefined} | {face:'approach'|'turn'; landmark:ExitLandmark}
+);
 /** The overhead sign placement is shared by the streamed geometry and collision checks. */
 export function roadSignForChunk(id:number):RoadSign | undefined {
-  const start = id * 120, exit = neonMarketExit(start);
-  if (exit !== undefined) {
+  const start = id * 120, {exit, landmark} = upcomingDistrict(start);
+  if (landmark) {
     const approach = exit - 224, turn = exit + 48;
     if (Math.floor(approach / 120) === id)
-      return {id, face:'market-approach', x:9, s:approach, width:15.6, bottom:5.7, top:10.5};
+      return {id, landmark, face:'approach', x:9, s:approach, width:15.6, bottom:5.7, top:10.5};
     if (Math.floor(turn / 120) === id) {
       const lane = road.sampleDetour(turn)!;
-      return {id, face:'market-turn', x:lane.x + lane.width / (2 * lane.tangentS) + 2.6,
+      return {id, landmark, face:'turn', x:lane.x + lane.width / (2 * lane.tangentS) + 2.6,
         s:turn, width:3.9, bottom:.25, top:3.4};
     }
   }

@@ -87,6 +87,36 @@ export function marketCanopy(b:UrbanBatch,m:CityMaterials,p:Overpass,start:numbe
   }
 }
 
+export function foundryGantry(b:UrbanBatch,m:CityMaterials,p:Overpass,start:number):void {
+  const z = start-p.s, base = p.underside, top = base+p.thickness;
+  const left = p.x-p.width/2, bay = p.width/6;
+  // A steel maintenance deck connects the two piers above the exit lane.
+  b.box(m.dark,p.x,base+.21,z,p.width,.42,p.length);
+  for (const x of [left+.85,left+p.width-.85]) {
+    b.box(m.concrete,x,.55,z,1.7,1.1,p.length);
+    b.box(m.steel,x,base/2,z,1.05,base,2.6);
+    b.box(m.foundryAmber,x,base/2,z+1.34,.38,base-.6,.10);
+  }
+  for (const side of [-1,1]) {
+    const edge = z+side*(p.length/2-.18);
+    for (const y of [base+.5,top-.23]) {
+      b.box(m.steel,p.x,y,edge,p.width,.46,.36);
+      b.box(m.foundryAmber,p.x,y,edge+side*.20,p.width,.22,.08);
+    }
+    for (let i=0;i<6;i++) {
+      const x = left+i*bay;
+      const low = base+.64, high = top-.4;
+      b.beam(m.amber,v(x,i%2?high:low,edge),v(x+bay,i%2?low:high,edge),.21,6);
+    }
+  }
+  // The same illuminated I-beam symbol as the two signs, silhouetted against black steel.
+  // Mount it over the inboard bay so it stays in the driver's clear windshield area.
+  const badgeX = left+bay, face = z+p.length/2+.08, mid = (base+top)/2;
+  b.box(m.dark,badgeX,mid,face,4.2,p.thickness,.25);
+  for (const y of [mid-.88,mid+.88]) b.box(m.foundryAmber,badgeX,y,face+.16,3.1,.56,.12);
+  b.box(m.foundryAmber,badgeX,mid,face+.16,.86,1.22,.12);
+}
+
 export function streetscape(b:UrbanBatch,m:CityMaterials,edge:number,side:number):void {
   const x=side*(edge-1.8);
   for(let ds=4;ds<120;ds+=4) b.box(m.dark,x,.126,-ds,2.9,.014,.025);

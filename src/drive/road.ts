@@ -8,9 +8,10 @@ export interface RoadLane { id: string; edge: string; index: number; direction: 
 export interface RoadEdge { id: string; from: string; to: string; kind: RoadPhase; startS: number; endS: number; speedLimit: number; lane: string }
 export interface RoadNetwork { id: number; nodes: RoadNode[]; edges: RoadEdge[]; lanes: RoadLane[] }
 export interface RoadSample { x: number; s: number; tangentX: number; tangentS: number; width: number; curvature: number; speedLimit: number; phase: RoadPhase }
+export type ExitLandmark = 'market' | 'foundry';
 export interface Route {
   id: number; exit: number; rejoin: number; kind: 'detour'; entryEnd: number; mergeStart: number;
-  district: 'commercial' | 'industrial'; name: string; edges: string[];
+  district: 'commercial' | 'industrial'; name: string; landmark?: ExitLandmark; edges: string[];
 }
 interface Phase { kind: Exclude<RoadPhase, 'highway'>; a: number; b: number; x0: number; x1: number; speed: number }
 const outerLane = LANES[LANES.length - 1];
@@ -24,7 +25,11 @@ const phaseVariants: Phase[][] = ([[82,142,90],[104,174,112],[76,132,88]] as con
   { kind:'acceleration',a:800,b:900,x0:17.3,x1:outerLane,speed:36 },
 ]);
 const routePhases = (id:number):Phase[] => phaseVariants[((id % 3) + 3) % 3];
-const routeNames = ['NEON MARKET WEAVE', 'FOUNDRY BLOCK RUN', 'CANAL ARCADE ROUTE'] as const;
+const districts = [
+  {name:'NEON MARKET WEAVE', landmark:'market'},
+  {name:'FOUNDRY BLOCK RUN', landmark:'foundry'},
+  {name:'CANAL ARCADE ROUTE'},
+] as const;
 const routeEdge = (id: number, phase: RoadPhase, segment:number) => `detour:${id}:${phase}:${segment}`;
 /** Directed lane topology and the centerline geometry used by physics, rendering, and navigation. */
 export class RoadGraph {
@@ -34,7 +39,7 @@ export class RoadGraph {
     const cached=this.routeCache.get(id);if(cached)return cached;
     const exit = id * this.interval + this.exitAt, scale = this.detourLength / 900;
     const result:Route = { id, exit, rejoin: exit + this.detourLength, entryEnd: exit + 100 * scale,
-      mergeStart: exit + 800 * scale, kind: 'detour', district: id % 2 === 0 ? 'commercial' : 'industrial', name: routeNames[((id % 3) + 3) % 3],
+      mergeStart: exit + 800 * scale, kind: 'detour', district: id % 2 === 0 ? 'commercial' : 'industrial', ...districts[((id % 3) + 3) % 3],
       edges: routePhases(id).map((p,i) => routeEdge(id, p.kind,i)) };
     if(this.routeCache.size>=8)this.routeCache.delete(this.routeCache.keys().next().value!);
     this.routeCache.set(id,result);return result;
@@ -187,21 +192,26 @@ export function overpassesAt(s: number): Overpass[] {
   return result;
 }
 
-/** The route identity, including repeated markets after an origin shift. */
-export function neonMarketExit(s:number):number | undefined {
-  const exit = Math.floor(s / road.interval) * road.interval + road.exitAt;
-  if (road.routeAt(exit)?.name === 'NEON MARKET WEAVE') return exit;
+/** Include the advance-sign stretch before the drivable detour begins. */
+export function upcomingDistrict(s:number):Route {
+  return road.routeAt(Math.floor(s / road.interval) * road.interval + road.exitAt)!;
 }
 
-interface DistrictPassage extends Overpass { kind:'arcade'|'market-canopy' }
+interface DistrictPassage extends Overpass { kind:'arcade'|'market-canopy'|'foundry-gantry' }
 /** Occupied upper floors span a clear city street, shared by rendering, rain and jump collisions. */
 export function districtPassagesAt(s:number):DistrictPassage[] {
   const result:DistrictPassage[]=[];
-  const marketExit = neonMarketExit(s);
-  if (marketExit !== undefined) {
-    const at = marketExit + 96;
+  const route = upcomingDistrict(s);
+  if (route.landmark === 'foundry') {
+    // Span the separated branch where both piers can stand clear of the highway.
+    const at = route.exit + 162;
+    if (Math.abs(at - s) <= 120)
+      result.push({kind:'foundry-gantry', id:3000000 + route.id, s:at, x:road.branchCenter(at)!,
+        width:23, length:3.6, underside:7.2, thickness:3.4});
+  } else if (route.landmark === 'market') {
+    const at = route.exit + 96;
     if (Math.abs(at - s) <= 120) {
-      result.push({kind:'market-canopy', id:3000000 + Math.floor(at / road.interval),
+      result.push({kind:'market-canopy', id:3000000 + route.id,
         s:at, x:road.branchCenter(at)! + 2, width:16.6, length:20, underside:6.8, thickness:1});
     }
   }

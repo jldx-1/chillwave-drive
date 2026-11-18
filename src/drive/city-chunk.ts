@@ -2,12 +2,12 @@ import * as THREE from 'three';
 import { Random } from '../core/random';
 import { road, districtPassagesAt } from './road';
 import { jumpRamps } from './jump-ramps';
-import { marketSignRect } from './market-signs';
+import { districtSignRect } from './district-signs';
 import { roadSignForChunk } from './environment-collisions';
 import { medianGate } from './median';
 import { CITY_CHUNK, GROUND_HALF_WIDTH, type CityChunkSpec } from './world-layout';
 import { UrbanBatch } from './world-geometry';
-import { streetLamp, marketCanopy, skybridge, bridgeForChunk, streetscape } from './city-infrastructure';
+import { streetLamp, marketCanopy, foundryGantry, skybridge, bridgeForChunk, streetscape } from './city-infrastructure';
 import { tree, palm } from './vegetation';
 import { CityMaterials } from './world-materials';
 const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -95,7 +95,7 @@ function highway(b: UrbanBatch, m: CityMaterials, spec: CityChunkSpec, asphalt: 
   const sign = roadSignForChunk(spec.id);
   if (sign) {
     const z = start - sign.s;
-    if (sign.face === 'market-turn') {
+    if (sign.face === 'turn') {
       b.box(m.steel,sign.x,sign.top/2,z-.18,.26,sign.top,.32);
     } else {
       b.cylinder(m.steel,17.8,4.7,z,.13,9.4);
@@ -130,6 +130,10 @@ export function buildCityChunk(spec: CityChunkSpec, m: CityMaterials, asphalt: T
   }
   for(const p of spec.parcels) b.box(m.pavement,p.x,-.04,-(p.s-spec.start),p.width+.8,.05,p.depth+.8);
   for(const passage of districtPassagesAt(spec.start+60).filter(p=>Math.floor(p.s/CITY_CHUNK)===spec.id)) {
+    if (passage.kind === 'foundry-gantry') {
+      foundryGantry(b,m,passage,spec.start);
+      continue;
+    }
     if (passage.kind === 'market-canopy') {
       marketCanopy(b,m,passage,spec.start);
       continue;
@@ -173,8 +177,7 @@ export function buildCityChunk(spec: CityChunkSpec, m: CityMaterials, asphalt: T
   const sign=roadSignForChunk(spec.id);
   if(sign) {
     const signBatch = new UrbanBatch(), height = sign.top-sign.bottom, centerY = (sign.top+sign.bottom)/2;
-    const rect = sign.face === 'market-approach' ? marketSignRect('approach') :
-      sign.face === 'market-turn' ? marketSignRect('turn') : m.signRects[sign.face==='service'?18:16];
+    const rect = sign.landmark ? districtSignRect(sign.landmark,sign.face) : m.signRects[sign.face==='service'?18:16];
     signBatch.panel(m.sign,0,0,0,sign.width,height,0,rect);
     const signGroup=signBatch.build();
     signGroup.name='breakable-sign'; signGroup.userData.signId=sign.id; signGroup.userData.centerY=centerY;

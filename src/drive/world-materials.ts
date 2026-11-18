@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Random } from '../core/random';
-import { drawMarketSigns } from './market-signs';
+import { drawDistrictSigns, signAtlasHeight } from './district-signs';
 import { neonSigns } from './neon-signs';
 import type { UVRect } from './world-geometry';
 const canvas = (size: number) => { const c = document.createElement('canvas'); c.width = c.height = size; return c; };
@@ -59,6 +59,7 @@ export class CityMaterials {
   readonly glass = new THREE.MeshStandardMaterial({ color: '#193e63', roughness: .24, metalness: .45 });
   readonly white = new THREE.MeshStandardMaterial({ color: '#e3dfcf', roughness: .66 });
   readonly amber = new THREE.MeshStandardMaterial({ color: '#e8b96b', emissive: '#d5a05e', emissiveIntensity: .28, roughness: .65 });
+  readonly foundryAmber = new THREE.MeshStandardMaterial({color:'#ffa728', emissive:'#ff860e', emissiveIntensity:1.5, roughness:.48});
   readonly roadWhite = new THREE.MeshStandardMaterial({ color:'#bfd9eb', emissive:'#3a7192', emissiveIntensity:.35, roughness:.55, metalness:.03, polygonOffset:true, polygonOffsetFactor:-1, polygonOffsetUnits:-1 });
   readonly roadAmber = new THREE.MeshStandardMaterial({ color:'#c4a05d', roughness:.75, metalness:.03, polygonOffset:true, polygonOffsetFactor:-1, polygonOffsetUnits:-1 });
   readonly light = new THREE.MeshStandardMaterial({ color: '#ffd4a0', emissive: '#ffb365', emissiveIntensity: 3, roughness: .5 });
@@ -85,12 +86,12 @@ export class CityMaterials {
   constructor() {
     for (const color of ['#b69acb','#f2b2cc','#d6b2d4']) { const leaf=this.leaf.clone(); leaf.color.set(color); this.leaves.push(leaf); }
     const ads = neonSigns(); this.adRects = ads.rects; this.ad = new THREE.MeshBasicMaterial({map:ads.map, color:new THREE.Color(1.5,1.5,1.5)});
-    const c = canvas(1024), a = c.getContext('2d')!;
-    a.fillStyle = '#173f42'; a.fillRect(0, 0, 1024, 1024);
-    signs.forEach((label, i) => { const x = (i % 4) * 256, y = Math.floor(i / 4) * 128; a.fillStyle = i < 16 ? ['#102b43', '#301338', '#151e43', '#342137'][i % 4] : '#24514c'; a.fillRect(x, y, 256, 128); a.strokeStyle = '#c8d6c2'; a.lineWidth = 2; a.strokeRect(x + 7, y + 11, 242, 106); a.fillStyle = '#e3e3cc'; a.font = `600 ${label.length > 17 ? 16 : 20}px sans-serif`; a.textAlign = 'center'; a.fillText(label, x + 128, y + 73, 234); this.signRects.push([x / 1024, 1 - (y + 128) / 1024, .25, .125]); });
-    drawMarketSigns(a);
+    const c = canvas(1024); c.height = signAtlasHeight;
+    const a = c.getContext('2d')!;
+    signs.forEach((label, i) => { const x = (i % 4) * 256, y = Math.floor(i / 4) * 128; a.fillStyle = i < 16 ? ['#102b43', '#301338', '#151e43', '#342137'][i % 4] : '#24514c'; a.fillRect(x, y, 256, 128); a.strokeStyle = '#c8d6c2'; a.lineWidth = 2; a.strokeRect(x + 7, y + 11, 242, 106); a.fillStyle = '#e3e3cc'; a.font = `600 ${label.length > 17 ? 16 : 20}px sans-serif`; a.textAlign = 'center'; a.fillText(label, x + 128, y + 73, 234); this.signRects.push([x / 1024, 1 - (y + 128) / c.height, .25, 128 / c.height]); });
+    drawDistrictSigns(a);
     const map = texture(c); map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping; this.sign = new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: '#ffffff', emissiveIntensity: 1.2, roughness: .57 });
-    for(const material of [this.shopGlass,this.palmLeaf,this.neutralLight,...this.leaves]) material.userData.castShadow=false;
+    for(const material of [this.shopGlass,this.palmLeaf,this.neutralLight,this.foundryAmber,...this.leaves]) material.userData.castShadow=false;
     for (const m of [this.cyan, this.pink, this.violet]) { m.polygonOffset=true; m.polygonOffsetFactor=-1; m.polygonOffsetUnits=-1; }
     for (const m of [this.terrain, this.road, this.pavement, this.sign, this.leaf, this.landscape, this.roadWhite, this.roadAmber, this.cyan, this.pink, this.violet]) m.userData.castShadow = false;
   }
