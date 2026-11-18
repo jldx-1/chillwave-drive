@@ -15,7 +15,7 @@ import { createWindowInteriors, WINDOW_ATLAS_GLSL } from '../window-interiors';
  * "emit:ffaa55:3" (colour, HDR intensity), "win", "winOffice", ...
  */
 import {
-  Color, DoubleSide, FrontSide, Material, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, ShaderMaterial,
+  Color, Data3DTexture, RedFormat, LinearFilter, RepeatWrapping, DoubleSide, FrontSide, Material, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, ShaderMaterial,
   UniformsLib, UniformsUtils, Vector3,
 } from "three";
 import type { WebGLProgramParametersWithUniforms } from "three";
@@ -31,13 +31,33 @@ export const shared = {
   uWind: { value: new Vector3(1.5, 0, 0.6) },
 };
 
+// Reuse one lattice for all surface materials. The texture unit interpolates the
+// eight corner values for each octave, including on wet and bump-mapped faces.
+const noiseSize = 128;
+let surfaceNoise:Data3DTexture|undefined;
+function surfaceNoiseTexture():Data3DTexture {
+  if(surfaceNoise)return surfaceNoise;
+  const data=new Uint8Array(noiseSize**3);
+  let state=0x2c7b384d;
+  for(let i=0;i<data.length;i++){
+    state^=state<<13; state^=state>>>17; state^=state<<5;
+    data[i]=state>>>24;
+  }
+  const texture=new Data3DTexture(data,noiseSize,noiseSize,noiseSize);
+  texture.format=RedFormat;
+  texture.minFilter=texture.magFilter=LinearFilter;
+  texture.wrapS=texture.wrapT=texture.wrapR=RepeatWrapping;
+  texture.needsUpdate=true;
+  return surfaceNoise=texture;
+}
+
 export const GLSL_NOISE = /* glsl */ `
 float cpHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float cpHash1(float n) { return fract(sin(n) * 43758.5453123); }
+uniform highp sampler3D cityNoise;
 float cpNoise(vec3 x) {
-  vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(cpHash(i), cpHash(i + vec3(1,0,0)), f.x), mix(cpHash(i + vec3(0,1,0)), cpHash(i + vec3(1,1,0)), f.x), f.y),
-             mix(mix(cpHash(i + vec3(0,0,1)), cpHash(i + vec3(1,0,1)), f.x), mix(cpHash(i + vec3(0,1,1)), cpHash(i + vec3(1,1,1)), f.x), f.y), f.z);
+  vec3 f=fract(x);
+  return texture(cityNoise,(floor(x)+f*f*(3.-2.*f)+.5)/${noiseSize.toFixed(1)}).r;
 }
 float cpFbm(vec3 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * cpNoise(p); p *= 2.03; a *= 0.5; } return s; }
 vec3 cpPerturb(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDir) {
@@ -125,11 +145,11 @@ if (abs(cpN.y) > 0.7) { cpF = cpP.xz; } else { vec3 cpT = normalize(cross(vec3(0
 float cpAlb = 1.0; float cpH = 0.0; float cpR = 1.0;
 float cpDet = 1.0 - smoothstep(0.003, 0.02, length(fwidth(cpP)));
 float cpN1 = cpFbm(cpP * 0.9);
-float cpN2 = cpNoise(cpP * 7.0);
+float cpN2 = length(fwidth(cpP)) < .025 ? cpNoise(cpP * 7.0) : 0.;
 cpAlb *= mix(1.0 - uVary, 1.0 + uVary, cpN1);
 cpH += cpN2 * 0.15;
 #if PATTERN == 1
-  cpH += cpFbm(cpP * 3.0) * 0.4;
+  if (length(fwidth(cpP)) < .025) cpH += cpFbm(cpP * 3.0) * 0.4;
   float cpForm = smoothstep(0.012, 0.0, abs(fract(cpF.y / 0.75) - 0.5) * 0.75 - 0.36);
   cpAlb *= 1.0 - cpForm * 0.08;
 #elif PATTERN == 2
@@ -233,6 +253,7 @@ function surface(o: SurfaceOpts): MeshStandardMaterial {
   (m as MeshStandardMaterial & { defines: Record<string, number> }).defines = { PATTERN: pattern };
   m.onBeforeCompile = (s: WebGLProgramParametersWithUniforms) => {
     s.uniforms.uWet = shared.uWet;
+    s.uniforms.cityNoise = { value: surfaceNoiseTexture() };
     s.uniforms.uGrime = { value: o.grime ?? 0.6 };
     s.uniforms.uBumpS = { value: o.bump ?? 0.012 };
     s.uniforms.uCell = { value: o.scale ?? 1 };

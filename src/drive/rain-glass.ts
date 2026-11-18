@@ -7,12 +7,21 @@ export class RainGlass {
   private readonly film = new WaterFilm();
   private readonly canvas = document.createElement('canvas');
   private readonly context: CanvasRenderingContext2D;
+  private readonly dropSprite = document.createElement('canvas');
   private readonly texture: THREE.CanvasTexture;
   private redraw = 1;
   private readonly blades: { pivot: THREE.Group; a: THREE.Vector3; b: THREE.Vector3 }[];
   constructor(private readonly rig: PlayerCarRig) {
     this.canvas.width = 512; this.canvas.height = 288;
     this.context = this.canvas.getContext('2d')!;
+    // Every droplet uses the same height profile. Rasterize it once and scale the
+    // sprite with each drop, preserving the clear corners and elongated silhouette.
+    this.dropSprite.width = 64; this.dropSprite.height = 76;
+    const stamp = this.dropSprite.getContext('2d')!, r = 32;
+    const gradient = stamp.createRadialGradient(r*.8,38-r*.2,r*.1,r,38,r);
+    gradient.addColorStop(0,'#fff'); gradient.addColorStop(.45,'#999');
+    gradient.addColorStop(.8,'#777'); gradient.addColorStop(1,'#000');
+    stamp.fillStyle = gradient; stamp.beginPath(); stamp.ellipse(r,38,r,r*1.18,0,0,Math.PI*2); stamp.fill();
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.minFilter = this.texture.magFilter = THREE.LinearFilter; this.texture.generateMipmaps = false;
     this.blades = rig.wipers.map(pivot => {
@@ -68,9 +77,7 @@ export class RainGlass {
     for (const d of this.film.drops) {
       const x = (d.x / GLASS.width + .5) * w, y = (1 - d.y / GLASS.height) * h;
       const r = d.radius / GLASS.width * w;
-      const gradient = ctx.createRadialGradient(x - r * .2, y - r * .2, r * .1, x, y, r);
-      gradient.addColorStop(0, '#fff'); gradient.addColorStop(.45, '#999'); gradient.addColorStop(.8, '#777'); gradient.addColorStop(1, '#000');
-      ctx.fillStyle = gradient; ctx.beginPath(); ctx.ellipse(x, y, r, r * 1.18, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.drawImage(this.dropSprite,x-r,y-r*38/32,r*2,r*76/32);
     }
     this.texture.needsUpdate = true;
   }

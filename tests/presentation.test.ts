@@ -16,14 +16,18 @@ function presentation(maxSamples = 4) {
 }
 
 describe('presentation stability', () => {
-  it('draws geometry once with MSAA and copies resolved HDR color into the effects chain',()=>{
+  it('draws geometry once and only copies resolved HDR color on presets without AO',()=>{
     const {post,dispose}=presentation(),pass=post.composer.passes.find(p=>p instanceof RenderPass)!;
     const render=vi.fn(),target=vi.fn();
     const renderer={setRenderTarget:target,render,clear:vi.fn(),getClearColor:(color:THREE.Color)=>color.set(0),getClearAlpha:()=>1,setClearColor:vi.fn(),setClearAlpha:vi.fn(),autoClear:true,autoClearColor:true,autoClearDepth:true,autoClearStencil:true} as unknown as THREE.WebGLRenderer;
     pass.render(renderer,post.composer.renderTarget2,post.composer.renderTarget1,0,false);
+    expect(target.mock.calls.map(([value])=>value)).toEqual([post.sceneTarget]);
+    expect(render).toHaveBeenCalledTimes(1);
+    post.configure('medium',640,400,1);target.mockClear();render.mockClear();
+    pass.render(renderer,post.composer.renderTarget2,post.composer.renderTarget1,0,false);
     expect(target.mock.calls.map(([value])=>value)).toEqual([post.sceneTarget,post.composer.renderTarget1]);
     expect(render.mock.calls.filter(([object])=>object instanceof THREE.Scene)).toHaveLength(1);
-    expect(render).toHaveBeenCalledTimes(2);expect(post.sceneTarget.samples).toBe(4);expect(renderer.autoClear).toBe(true);
+    expect(render).toHaveBeenCalledTimes(2);expect(post.sceneTarget.samples).toBe(2);expect(renderer.autoClear).toBe(true);
     dispose();
   });
   it('uses resolved geometry depth through composer buffer swaps without drawing city geometry again',()=>{
@@ -34,7 +38,12 @@ describe('presentation stability', () => {
       ao.render(renderer,write,read,0,false);
       expect(ao.gtaoMaterial.uniforms.tDepth.value).toBe(post.sceneTarget.depthTexture);
       expect(ao.pdMaterial.uniforms.tDepth.value).toBe(post.sceneTarget.depthTexture);
-      expect(ao.blendMaterial.uniforms.tScene.value).toBe(read.texture);
+      const normals=ao.gtaoMaterial.uniforms.tNormal.value;
+      expect(normals).toBe(ao.pdMaterial.uniforms.tNormal.value);
+      expect(normals.image.width).toBe(post.sceneTarget.width);
+      expect(normals.image.height).toBe(post.sceneTarget.height);
+      expect(ao.copyMaterial.uniforms.tDiffuse.value).toBe(post.sceneTarget.texture);
+      expect(ao.copyMaterial.uniforms.tOcclusion.value).toBe(ao.pdRenderTarget.texture);
     }
     expect(render.mock.calls.length).toBeGreaterThan(0);
     expect(render.mock.calls.every(([object])=>!(object instanceof THREE.Scene))).toBe(true);

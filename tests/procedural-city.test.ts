@@ -44,7 +44,10 @@ it('reuses finite indexed template geometry when streaming and rebasing', () => 
     for (const mesh of meshes) {
       expect(mesh.geometry.index).not.toBeNull();
       expect(Array.from(mesh.geometry.attributes.position.array).every(Number.isFinite)).toBe(true);
-      expect(Array.from(mesh.geometry.attributes.normal.array).every(Number.isFinite)).toBe(true);
+      if(mesh.shadowOnly){
+        expect(mesh.castShadow).toBe(true);
+        expect(Object.keys(mesh.geometry.attributes)).toEqual(['position']);
+      }else expect(Array.from(mesh.geometry.attributes.normal.array).every(Number.isFinite)).toBe(true);
     }
     const cached = [cityChunk('SUNSET', 9)];
     city.update(cached, 0);

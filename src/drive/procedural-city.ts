@@ -58,6 +58,30 @@ function instanceShader(material: THREE.Material): void {
 }
 interface Template { family: ProceduralFamily; bounds: THREE.Box3; meshes: ViewBatch[]; detail: ViewBatch[]; windows: {seed:number;points:THREE.Vector3[]}[]; }
 
+/** Shadow depth needs positions only for opaque static trim. Join its material
+ * boundaries within a template, keeping the exact triangles and cull side. */
+function shadowBatches(meshes:ViewBatch[]):ViewBatch[] {
+  const groups=new Map<THREE.Side,THREE.BufferGeometry[]>();
+  for(const mesh of meshes){
+    const m=mesh.material;
+    if(!mesh.castShadow || !(m instanceof THREE.MeshStandardMaterial) || m.alphaTest || m.alphaMap ||
+      m.displacementMap || m.clipShadows || m.wireframe || m.shadowSide!==null)continue;
+    const parts=groups.get(m.side)??[];
+    const positions=new THREE.BufferGeometry();
+    positions.setAttribute('position',mesh.geometry.getAttribute('position'));
+    positions.setIndex(mesh.geometry.index);
+    parts.push(positions);groups.set(m.side,parts);mesh.castShadow=false;
+  }
+  const casters:ViewBatch[]=[];
+  for(const [side,parts] of groups){
+    const merged=mergeGeometries(parts)!,welded=mergeVertices(merged,1e-7);
+    const caster=new ViewBatch(welded,new THREE.MeshBasicMaterial({side,fog:false}));
+    caster.castShadow=true;caster.shadowOnly=true;caster.name='procedural-shadow';
+    casters.push(caster);merged.dispose();parts.forEach(p=>p.dispose());
+  }
+  return casters;
+}
+
 /** Six deterministic generated buildings, instanced across the streamed city instead of rebuilt per plot. */
 export class ProceduralCity {
   readonly group = new THREE.Group();
@@ -70,6 +94,7 @@ export class ProceduralCity {
   private detailBuildings = 0;
   private uploads = 0;
   private cameraVisibility = {visibleBuildings:0,submittedPieces:0,culledPieces:0};
+  private lastCamera?:THREE.Camera;
   private viewFrustum = new THREE.Frustum();
   private viewProjection = new THREE.Matrix4();
   private counts: Record<ProceduralFamily, number> = { hive: 0, arcology: 0, capsule: 0 };
@@ -129,6 +154,8 @@ export class ProceduralCity {
       const originals = new Set<THREE.BufferGeometry>();
       generated.traverse(o => { if (o instanceof THREE.Mesh) originals.add(o.geometry); });
       originals.forEach(g => g.dispose());
+      const casters=shadowBatches(meshes);
+      this.group.add(...casters);meshes.push(...casters);
       this.templates.push({ family, bounds, meshes, detail, windows });
     }
   }
@@ -175,11 +202,15 @@ export class ProceduralCity {
     this.uploads++;
   }
   inspectCamera(camera: THREE.Camera): void {
+    this.lastCamera=camera;
     this.viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(this.group.matrixWorld);
     this.viewFrustum.setFromProjectionMatrix(this.viewProjection);
+  }
+  private inspectSubmissions(camera:THREE.Camera):void {
     this.cameraVisibility.visibleBuildings = this.entries.filter(e=>this.viewFrustum.intersectsBox(e.bounds)).length;
     let submitted=0,eligible=0;
     for(const t of this.templates)for(const mesh of [...t.meshes,...t.detail]) {
+      if(mesh.shadowOnly)continue;
       submitted+=mesh.visibleFor(camera); eligible+=mesh.activeCount;
     }
     this.cameraVisibility.submittedPieces=submitted;
@@ -219,9 +250,11 @@ export class ProceduralCity {
   animate(time: number, reduced: boolean): void { shared.uTime.value = reduced ? 0 : time; }
   setNeon(enabled: boolean): void { shared.uNeon.value = enabled ? 1.4 : 0; }
   get diagnostics() {
+    if(this.lastCamera)this.inspectSubmissions(this.lastCamera);
     return { culling:'per-building/per-camera', visibility:{...this.cameraVisibility}, source: 'CyberPunkProceduralBuildingsThreeJS', templates: this.templates.length,
       activeBuildings: this.active, families: { ...this.counts },
       drawBatches: this.group.children.length, detailBuildings:this.detailBuildings, instanceUploads:this.uploads,
-      templateVertices: this.templates.reduce((n,t) => n + [...t.meshes,...t.detail].reduce((a,m) => a + m.geometry.attributes.position.count, 0), 0) };
+      shadowVertices:this.templates.reduce((n,t)=>n+t.meshes.filter(m=>m.shadowOnly).reduce((sum,m)=>sum+m.geometry.attributes.position.count,0),0),
+      templateVertices: this.templates.reduce((n,t) => n + [...t.meshes.filter(m=>!m.shadowOnly),...t.detail].reduce((a,m) => a + m.geometry.attributes.position.count, 0), 0) };
   }
 }

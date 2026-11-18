@@ -271,10 +271,21 @@ export class DriveScene {
     // Cover screen/post-processing and shadow/no-shadow presets before the first crash.
     const target = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType });
     const previous = this.renderer.getRenderTarget(), castShadow = this.sunLighting.light.castShadow;
+    // The ordinary body, batched trim, smoked glass and bus's two-sided glazing
+    // use different programs. Exercise the actual traffic materials before driving.
+    const fleetSamples=new THREE.Group();
+    for(const id of ['nebula','orbit'] as const){
+      const rig=await buildFleetCar(id,CYBER_VEHICLES[id].colors[0],0);
+      fleetSamples.add(rig.group);
+    }
+    this.atmosphere.apply(fleetSamples);
     const compile = (linear: boolean, shadowed: boolean) => {
       try {
         this.renderer.setRenderTarget(linear ? target : null); this.sunLighting.light.castShadow = shadowed;
-        return this.renderer.compileAsync(this.scene, camera);
+        return Promise.all([
+          this.renderer.compileAsync(this.scene,camera),
+          this.renderer.compileAsync(fleetSamples,camera,this.scene),
+        ]);
       } finally {
         // Shader compilation is asynchronous; restore the menu's state before yielding.
         this.renderer.setRenderTarget(previous); this.sunLighting.light.castShadow = castShadow;
@@ -378,7 +389,10 @@ export class DriveScene {
     this.player.group.visible = !vehicle.exploded;
     if (!vehicle.exploded) { this.player.updatePlayer(vehicle,view==='cockpit'); this.player.animate(dt, time, vehicle.speed, -vehicle.steering, braking, reduced, rainSheltered(vehicle.x, vehicle.s)); }
     this.carRim.position.copy(this.player.group.position);
-    this.headlights.position.copy(this.player.group.position); this.headlights.rotation.y = -pose.yaw; this.headlights.visible = vehicle.headlights && !vehicle.exploded;
+    this.headlights.position.copy(this.player.group.position); this.headlights.rotation.y = -pose.yaw;
+    for(const child of this.headlights.children){
+      if(child instanceof THREE.SpotLight)child.intensity = vehicle.headlights && !vehicle.exploded ? 18 : 0;
+    }
     this.player.head.color.set(vehicle.headlights ? '#e0f1ff' : '#444954');
     const wetUniforms=(this.reflector.material as THREE.ShaderMaterial).uniforms;
     wetUniforms.roadOrigin.value=this.origin;wetUniforms.headPose.value.copy(this.player.group.position);wetUniforms.headDirection.value.set(Math.sin(pose.yaw),-Math.cos(pose.yaw));wetUniforms.headOn.value=vehicle.headlights&&!vehicle.exploded?1:0;

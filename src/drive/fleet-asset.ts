@@ -17,7 +17,7 @@ export interface FleetRig {
   group: THREE.Group; body: THREE.Group; wheelPhase: number; wheels: THREE.Object3D[]; spins: THREE.Object3D[];
   lamps: Record<VehicleLampRole, THREE.MeshStandardMaterial[]>;
   paint: THREE.MeshPhysicalMaterial[]; unique: THREE.Material[];
-  wheelRadius: number; model:CyberModel; trailer?:THREE.Object3D;trailerAngle?:number;
+  wheelRadius: number; model:CyberModel; steering?:THREE.Object3D; trailer?:THREE.Object3D;trailerAngle?:number;
 }
 const sources = new Map<string, Promise<THREE.Group>>();
 const decoded = new Map<string, THREE.Group>();
@@ -94,7 +94,7 @@ export function rigFleetCar(source: THREE.Group, kind: FleetIdentity, color: str
   const animated=[...wheels,...spins],steering=group.getObjectByName('Steering'),trailer=group.getObjectByName('TrailerPivot');
   if(steering)animated.push(steering);if(trailer)animated.push(trailer);
   freezeMeshTransforms(group,animated);
-  return { group, body, wheelPhase: 0, wheels, spins, lamps, paint, unique, wheelRadius: CYBER_VEHICLES[identity(kind)].wheelRadius,model:identity(kind),trailer };
+  return { group, body, wheelPhase: 0, wheels, spins, lamps, paint, unique, wheelRadius: CYBER_VEHICLES[identity(kind)].wheelRadius,model:identity(kind),steering,trailer };
 }
 export async function buildFleetCar(kind: FleetIdentity, color: string, lod: VehicleLOD = 0): Promise<FleetRig> { return rigFleetCar(fleetRenderSource(await fleetAsset(kind, lod)), kind, color); }
 export function animateFleetRig(rig: FleetRig, dt: number, time: number, speed: number, steering: number, braking: boolean, police: boolean, signal: number = 0): void {
@@ -119,8 +119,7 @@ export function animateFleetRig(rig: FleetRig, dt: number, time: number, speed: 
     m.emissiveIntensity = on ? 5 : 0;
     m.color.set(on ? role === 'red' ? '#ff253a' : '#1675ff' : '#20262c');
   });
-  const wheel = rig.body.getObjectByName('Steering');
-  if (wheel) wheel.rotation.z = -steering * 5;
+  if (rig.steering) rig.steering.rotation.z = -steering * 5;
 }
 export function disposeFleetRig(rig: FleetRig): void { rig.group.removeFromParent(); rig.unique.forEach(m => m.dispose()); }
 
@@ -149,7 +148,8 @@ export class FleetDistant {
       });
       const group = new THREE.Group(), meshes: ViewBatch[] = [];
       for (const [material, parts] of buckets) {
-        const all = parts.map(g => g.index ? g.toNonIndexed() : g), merged = mergeGeometries(all);
+        const all = parts.every(g => g.index) ? parts : parts.map(g => g.index ? g.toNonIndexed() : g);
+        const merged = mergeGeometries(all);
         new Set([...parts, ...all]).forEach(g => g.dispose());
         if (!merged) throw new Error('Incompatible ' + kind + ' proxy attributes');
         const mesh = new ViewBatch(merged, material, 100); mesh.activeCount = 0; mesh.frustumCulled = false; mesh.receiveShadow = true; group.add(mesh); meshes.push(mesh);
@@ -163,7 +163,11 @@ export class FleetDistant {
     this.position.set(x, 0, z); this.rotation.setFromAxisAngle(this.up, -yaw); this.matrix.compose(this.position, this.rotation, this.scale);
     for (const mesh of p.meshes) mesh.place(this.matrix); p.count++;
   }
-  end(): void { for (const p of this.proxies.values()) for (const mesh of p.meshes) { mesh.activeCount = p.count; mesh.computeBoundingSphere(); } }
+  end(): void {
+    // ViewBatch already caches bounds per instance at placement. Empty model
+    // hierarchies can be skipped by all cameras until traffic uses them again.
+    for (const p of this.proxies.values()) p.group.visible=p.count>0;
+  }
   get count(): number { return Array.from(this.proxies.values()).reduce((n, p) => n + p.count, 0); }
   dispose(): void { this.retired = true; for (const p of this.proxies.values()) for (const mesh of p.meshes) { mesh.geometry.dispose(); mesh.dispose(); } this.group.removeFromParent(); this.proxies.clear(); }
 }

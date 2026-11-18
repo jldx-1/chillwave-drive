@@ -6,6 +6,7 @@ export class FrameProfiler {
   private pending:WebGLQuery[]=[];
   private active?:WebGLQuery;
   private started=0;
+  private frame=0;
   private cpu:number[]=[];
   private gpu:number[]=[];
   private updates:number[]=[];
@@ -13,7 +14,9 @@ export class FrameProfiler {
   restore():void {this.pending=[];this.active=undefined;this.gpu=[];this.extension=this.gl.getExtension('EXT_disjoint_timer_query_webgl2');}
   begin():void {
     const gl=this.gl,ext=this.extension;
-    if(ext) {
+    // Querying the driver can serialize CPU and GPU work. Sample one frame in eight
+    // and collect completed queries on that same cadence. CPU timings still cover every frame.
+    if(ext && this.frame++ % 8 === 0) {
       const disjoint=gl.getParameter(ext.GPU_DISJOINT_EXT);
       while(this.pending.length&&gl.getQueryParameter(this.pending[0],gl.QUERY_RESULT_AVAILABLE)) {
         const query=this.pending.shift()!;

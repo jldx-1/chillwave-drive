@@ -51,6 +51,20 @@ export function sunsetDirection(target=new THREE.Vector3()):THREE.Vector3 {
 export function sunsetScreenPosition(camera:THREE.PerspectiveCamera):THREE.Vector3 {
   camera.updateMatrixWorld();return sunsetDirection().multiplyScalar(1500).add(camera.position).project(camera);
 }
+// Street lamps and vehicle lights have finite range. Three already computes zero
+// radiance outside it. Skip the physical BRDF there in every city camera pass.
+const cityDirectLights = THREE.ShaderChunk.lights_fragment_begin.replaceAll(
+  'RE_Direct( directLight,', 'if ( directLight.visible ) RE_Direct( directLight,'
+);
+const localLightParameters = ['pointLight', 'spotLight'].reduce((chunk, light) => {
+  const position = `vec3 lVector = ${light}.position - geometryPosition;`;
+  return chunk.replace(position, position + `
+    if ((${light}.distance > 0. && dot(lVector,lVector) >= ${light}.distance*${light}.distance)
+        || all(equal(${light}.color,vec3(0.)))) {
+      light.direction=vec3(0.); light.color=vec3(0.); light.visible=false;
+      return;
+    }`);
+}, THREE.ShaderChunk.lights_pars_begin);
 const heightFogGLSL=`
 #ifdef USE_FOG
   #ifdef FOG_EXP2
@@ -92,7 +106,8 @@ export class CityAtmosphere {
           #include <colorspace_fragment>
         }`,
     }));
-    this.sky.name='sky';this.sky.renderOrder=-100;this.sky.frustumCulled=false;this.sky.userData.colorOnly=true;
+    // Draw the far-depth sky after opaque geometry so only exposed sky pixels run its shader.
+    this.sky.name='sky';this.sky.renderOrder=1000;this.sky.frustumCulled=false;this.sky.userData.colorOnly=true;
     this.sky.onBeforeRender=(_renderer,_scene,camera)=>{this.sky.position.setFromMatrixPosition(camera.matrixWorld);this.sky.updateMatrixWorld(true);};
   }
   inspectView(camera:THREE.PerspectiveCamera):void {
@@ -110,6 +125,8 @@ export class CityAtmosphere {
         material.onBeforeCompile=(shader,renderer)=>{
           previous.call(material,shader,renderer);
           shader.uniforms.mistOrigin=this.origin;
+          shader.fragmentShader=shader.fragmentShader.replace('#include <lights_pars_begin>',localLightParameters)
+            .replace('#include <lights_fragment_begin>',cityDirectLights);
           shader.vertexShader=material instanceof THREE.ShaderMaterial
             ? 'varying vec3 mistWorldPosition;\n'+shader.vertexShader
             : shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 mistWorldPosition;');
@@ -128,7 +145,7 @@ export class CityAtmosphere {
             : shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 mistWorldPosition;uniform float mistOrigin;\n'+fogSkyColorGLSL);
           shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',heightFogGLSL);
         };
-        material.customProgramCacheKey=()=>`${key}:height-mist-v3`;material.needsUpdate=true;
+        material.customProgramCacheKey=()=>`${key}:height-mist-v4`;material.needsUpdate=true;
       }
     });
   }

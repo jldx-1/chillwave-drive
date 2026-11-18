@@ -61,3 +61,24 @@ it('retains independent camera matrices and avoids uploading unchanged transform
   const matrix=new THREE.Matrix4();batch.getMatrixAt(2,matrix);expect(matrix.elements[14]).toBe(15);expect(batch.matrix.equals(new THREE.Matrix4())).toBe(true);
   batch.dispose();batch.material.dispose();
 });
+
+it('culls narrow tower batches outside the view even when their height crosses a sphere plane',()=>{
+  const geometry=new THREE.BoxGeometry(1,1,1),material=new THREE.MeshStandardMaterial();
+  const batch=new ViewBatch(geometry,material,8),matrix=new THREE.Matrix4().makeScale(1,45,1);
+  batch.place(matrix.setPosition(17,5,-15));batch.place(matrix.setPosition(0,5,-15));
+  const front=camera();submit(batch,front);expect(batch.visibleFor(front)).toBe(1);
+  batch.dispose();material.dispose();
+});
+
+it('submits a combined building caster only to the active shadow pass',()=>{
+  const material=new THREE.MeshBasicMaterial(),batch=new ViewBatch(new THREE.BoxGeometry(),material,4);
+  batch.castShadow=batch.shadowOnly=true;
+  batch.place(new THREE.Matrix4().makeTranslation(0,0,12));batch.updateMatrixWorld(true);
+  const front=camera(),shadow=camera(true);
+  ViewBatch.prepare({}as THREE.WebGLRenderer,batch,front,shadow);
+  expect(batch.visibleFor(front)).toBe(0);expect(batch.visibleFor(shadow)).toBe(1);
+  expect(batch.children.filter(o=>o.visible&&o.castShadow)).toHaveLength(1);
+  ViewBatch.prepare({}as THREE.WebGLRenderer,batch,front);
+  expect(batch.children.some(o=>o.visible)).toBe(false);
+  batch.dispose();material.dispose();
+});

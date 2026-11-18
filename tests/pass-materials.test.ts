@@ -12,6 +12,10 @@ it('retains independent camera/geometry state and restores original materials af
   passes.apply(root,reflection);expect(mesh.material).not.toBe(first);const reflected=mesh.material;
   passes.restore();expect(mesh.material).toBe(first);expect(instances.material).toBe(instanced);
   passes.restore();expect(mesh.material).toBe(source);expect(instances.material).toBe(source);
+  // Uniform-only edits do not bump Material.version.
+  source.roughness=.68;source.clearcoatRoughness=.42;source.emissive.set('#ad2172');
+  expect(first.roughness).toBe(.68);expect(reflected.clearcoatRoughness).toBe(.42);
+  expect(first.emissive.equals(source.emissive)).toBe(true);
   source.color.set('#ff3344');source.emissiveIntensity=4;source.opacity=.4;source.needsUpdate=true;
   passes.apply(root,main);expect(mesh.material).toBe(first);expect(first.color.equals(source.color)).toBe(true);expect(first.emissiveIntensity).toBe(4);expect(first.opacity).toBe(.4);expect(first.version).toBeGreaterThan(0);expect(Reflect.get(first,'defines')).toEqual({SURFACE:3});
   first.onBeforeCompile({}as THREE.WebGLProgramParametersWithUniforms,{}as THREE.WebGLRenderer);expect(compile).toHaveBeenCalledOnce();expect(first.customProgramCacheKey()).toBe('custom-finish');
