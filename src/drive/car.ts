@@ -124,11 +124,17 @@ export class CarVisual {
     const value = Math.round(Math.abs(speed) * MPS_TO_MPH) + ':' + gear + ':' + Math.floor(rpm / 200);
     if (value === this.dashValue || !this.detailed) return; this.dashValue = value;
     const ctx = this.canvas.getContext('2d')!;
-    ctx.fillStyle = '#081118'; ctx.fillRect(0, 0, 512, 128);
-    ctx.fillStyle = '#ffcf91'; ctx.font = 'bold 76px monospace'; ctx.textAlign = 'center'; ctx.fillText(value.split(':')[0], 205, 88);
-    ctx.font = '14px monospace'; ctx.fillText('MPH', 205, 103);
-    ctx.fillStyle = '#f9ce96'; ctx.font = '32px monospace'; ctx.fillText(gear < 0 ? 'R' : 'D' + gear, 430, 75);
-    ctx.fillStyle = '#4e5459'; ctx.fillRect(35, 108, 440, 4); ctx.fillStyle = '#e9b979'; ctx.fillRect(35, 108, 440 * Math.min(1, rpm / 7000), 4); this.dashboard.needsUpdate = true;
+    ctx.fillStyle='#09171b';ctx.fillRect(0,0,512,128);
+    ctx.fillStyle='#b6f5ed';ctx.font='bold 70px monospace';ctx.textAlign='right';
+    ctx.fillText(String(Math.round(Math.abs(speed)*MPS_TO_MPH)),236,91);
+    ctx.font='21px monospace';ctx.fillText('MPH',287,88);
+    ctx.fillStyle='#ffcb85';ctx.font='bold 47px monospace';ctx.fillText(gear<0?'R':'D'+gear,452,87);
+    const lit=Math.round(24*Math.min(1,rpm/7000));
+    for(let i=0;i<24;i++){
+      ctx.fillStyle=i>=lit?'#274044':i<18?'#76dccb':'#ffb362';
+      ctx.fillRect(26+i*19,12,15,11);
+    }
+    this.dashboard.needsUpdate=true;
   }
   animate(dt: number, time: number, speed: number, steer: number, braking: boolean, reduced = false, sheltered = false): void {
     if (this.fleet) {

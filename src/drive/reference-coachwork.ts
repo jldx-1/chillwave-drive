@@ -50,18 +50,21 @@ function archHeight(p:VehicleParts,d:Design,z:number):number {
   return y;
 }
 /** Open-bottom skin. The outer edge rises around each tire, leaving actual empty wheel wells. */
-function shell(p:VehicleParts,d:Design,lod:number):void {
+function shell(p:VehicleParts,d:Design,lod:number,openCabin:boolean):void {
   const L=p.spec.length/2,from=d.sections[0][0]*L+.012,to=d.sections[d.sections.length-1][0]*L-.012;
   const n=lod===0?100:lod===1?56:24,zs=Array.from({length:n+1},(_,i)=>THREE.MathUtils.lerp(from,to,i/n));
   const r=p.spec.wheelRadius+.052,cy=p.spec.wheelRadius+.012;
   // Insert exact arch/sill intersection; no triangles bridge across the tire opening.
   for(const a of p.spec.axles)for(const sign of [-1,1]){const z=a+sign*Math.sqrt(r*r-(d.sill-cy)**2);if(z>from&&z<to)zs.push(z);}
+  if(openCabin)zs.push(d.cabin[0],d.cabin[3]);
   zs.sort((a,b)=>a-b);for(let i=zs.length-1;i>0;i--)if(zs[i]-zs[i-1]<1e-5)zs.splice(i,1);
   const ring=[[-1,0],[-1,.31],[-.997,.55],[-.985,.78],[-.92,1],[-.73,1],[-.43,1],[0,1],[.43,1],[.73,1],[.92,1],[.985,.78],[.997,.55],[1,.31],[1,0]],vertices:number[]=[],idx:number[]=[];
   for(const z of zs){const w=widthAt(p,d,z),deck=deckAt(p,d,z),bottom=archHeight(p,d,z),top=Math.max(deck+.025,bottom+.055);
     for(const [x,t]of ring){const side=Math.abs(x),roof=side>.88?top:THREE.MathUtils.lerp(deck+.032+.022*(1-side*side),top,Math.max(0,(side-.43)/.49));const y=side>.98?THREE.MathUtils.lerp(bottom,roof,t):roof;vertices.push(x*w,y,z);}
   }
-  for(let j=0;j<zs.length-1;j++)for(let k=0;k<ring.length-1;k++){if(p.spec.id==='nova'&&zs[j]>1.01&&k>=4&&k<8)continue;const a=j*ring.length+k,b=a+ring.length;idx.push(a,b,a+1,a+1,b,b+1);}
+  for(let j=0;j<zs.length-1;j++)for(let k=0;k<ring.length-1;k++){
+    if(openCabin && zs[j]>=d.cabin[0] && zs[j]<d.cabin[3] && k>=5 && k<9)continue;
+    if(p.spec.id==='nova'&&zs[j]>1.01&&k>=4&&k<8)continue;const a=j*ring.length+k,b=a+ring.length;idx.push(a,b,a+1,a+1,b,b+1);}
   p.add('paint',geometry(vertices,idx));
   // Narrow battery/chassis floor leaves the wheel wells empty, even from the underside.
   p.box(lod===2?'trim':'carbon',0,d.sill+.025,(from+to)/2,p.spec.width*.62,.09,to-from-.12);
@@ -129,8 +132,66 @@ function canopy(p:VehicleParts,d:Design,lod:number):void {
   // Roof center and windshield borders remain modeled and non-emissive.
   for(const z of [rs,re])path(p,'paint',Array.from({length:17},(_,i)=>canopyPoint(d,z,-.8+i*.1)),.023,lod);
 }
+// Pressed bumper skins turn into the fenders at each corner. The inset behind
+// the grilles and lamp housings closes the body when seen head-on or in a mirror.
+function fascia(p:VehicleParts,d:Design,z:number,lod:number):void {
+  const end=Math.sign(z), half=widthAt(p,d,z), top=deckAt(p,d,z), bottom=d.sill+.055;
+  const belt=THREE.MathUtils.lerp(bottom,top,.52), stations=[-1,-.9,-.7,-.38,0,.38,.7,.9,1];
+  const rows=[
+    {y:bottom,depth:.09,width:.91},
+    {y:belt,depth:.022,width:.985},
+    {y:THREE.MathUtils.lerp(bottom,top,.82),depth:.08,width:.995},
+    {y:top,depth:.05,width:.96},
+  ];
+  for(let band=0;band<rows.length-1;band++){
+    const vertices:number[]=[],indices:number[]=[];
+    for(const u of stations){
+      const corner=THREE.MathUtils.smoothstep(Math.abs(u),.70,1);
+      for(const row of rows.slice(band,band+2)){
+        const inset=row.depth+.16*corner+(end<0?.075:0);
+        vertices.push(u*half*row.width,row.y+.035*corner,z-end*inset);
+      }
+    }
+    for(let a=0;a<vertices.length/3-2;a+=2){
+      if(end>0)indices.push(a,a+2,a+1,a+1,a+2,a+3);
+      else indices.push(a,a+1,a+2,a+1,a+3,a+2);
+    }
+    const role = band===1 && end>0 ? 'paint' : band===0 && lod!==2 ? 'carbon' : 'trim';
+    p.add(role,geometry(vertices,indices));
+  }
+}
+
+function rearLouvers(p:VehicleParts,d:Design,lod:number):void {
+  if(d.type!=='coupe'||lod===2)return;
+  const start=d.cabin[2],length=d.cabin[3]-start;
+  // Form each blade to the crown of the rear glass. Leave air between blades.
+  for(let i=0;i<4;i++){
+    const z=start+length*(.13+i*.20),v:number[]=[],indices:number[]=[];
+    for(let j=0;j<=6;j++){
+      const u=(j/3-1)*.84;
+      for(const aft of [false,true]){
+        const point=canopyPoint(d,z+(aft?.095:0),u);
+        point[1]+=aft?.068:.025;
+        v.push(...point);
+      }
+      if(j){const a=(j-1)*2;indices.push(a,a+1,a+2,a+2,a+1,a+3);}
+    }
+    p.add('carbon',geometry(v,indices));
+  }
+  for(const side of [-1,1]){
+    const mounts=Array.from({length:7},(_,i)=>{
+      const v=canopyPoint(d,start+length*(.09+i*.14),side*.79);
+      v[1]+=.022;return v;
+    });
+    path(p,'trim',mounts,.021,lod);
+  }
+}
+
 function aero(p:VehicleParts,d:Design,lod:number):void {
   const s=p.spec,L=s.length/2,w=s.width/2,front=deckAt(p,d,-L),rear=deckAt(p,d,L);
+  fascia(p,d,-L,lod);
+  if(s.id!=='titan')fascia(p,d,L,lod);
+  rearLouvers(p,d,lod);
   // Front and rear fascias have separate upper bridges and lower sculpted splitters.
   for(const z of [-L+.035,L-.035]){
     const y=z<0?front:rear,ww=widthAt(p,d,z)*1.94;
@@ -191,7 +252,16 @@ function appointments(p:VehicleParts,d:Design,lod:number):void {
   if(lod===0){
     for(const axle of s.axles){p.shape('metal',new THREE.CylinderGeometry(.028,.028,s.width*.65,8),0,s.wheelRadius+.02,axle,1,1,1,0,0,Math.PI/2);for(const side of [-1,1]){p.line('metal',[side*w*.46,d.sill+.09,axle-.18],[side*w*.87,s.wheelRadius,axle],.035);p.line('metal',[side*w*.46,d.sill+.09,axle+.18],[side*w*.87,s.wheelRadius,axle],.035);}}
     for(let i=0;i<5;i++)round(p,'trim',0,d.sill-.027,-L*.54+i*L*.24,s.width*.56,.035,L*.2,.01,lod);
-    p.box('metal',0,Math.max(.48,deckAt(p,d,L)-.19),L+.035,.32,.095,.017);
+    if(d.type==='coupe'||d.type==='sedan'||d.type==='taxi'||d.type==='suv'){
+      // Recessed ID panel, two downlights and a stamped manufacturer's crest.
+      const y=Math.max(d.sill+.17,deckAt(p,d,L)-.21),z=L+.024;
+      round(p,'trim',0,y,z,.46,.16,.04,.018,lod);
+      p.box('metal',0,y,z+.024,.34,.094,.012);
+      for(const side of [-1,1]){
+        p.box('interior',side*.14,y+.06,z+.023,.047,.014,.02);
+        p.line('trim',[side*.065,y+.025,z+.033],[0,y-.026,z+.033],.014,.008);
+      }
+    }
   }
   if(s.emergency){
     if(s.id!=='phantom'){
@@ -211,6 +281,15 @@ function appointments(p:VehicleParts,d:Design,lod:number):void {
   }
 }
 function rearDoors(p:VehicleParts,z:number,width:number,base:number,top:number,lod:number):void {
+  // Reflective outline tape and paired lock handles read as freight hardware at night.
+  for(const side of [-1,1]){
+    p.box('amber',side*width*.41,base+.18,z+.052,width*.11,.052,.016);
+    p.box('amber',side*width*.45,top-.23,z+.052,.046,.27,.016);
+    if(lod===0){
+      p.box('trim',side*width*.24,base+.38,z+.052,.26,.105,.033);
+      p.line('metal',[side*width*.32,base+.42,z+.078],[side*width*.20,base+.365,z+.079],.032,.028);
+    }
+  }
   round(p,'trim',0,(base+top)/2,z,width*.95,top-base,.04,.04,lod);
   for(const side of [-1,1]){round(p,'paint',side*width*.231,(base+top)/2,z+.025,width*.45,top-base-.08,.035,.02,lod);p.line('metal',[side*width*.32,base+.15,z+.05],[side*width*.32,top-.15,z+.05],.022);if(lod===0)for(const y of [base+.24,top-.24])p.box('metal',side*width*.45,y,z+.049,.08,.1,.017);}
 }
@@ -248,10 +327,10 @@ function utility(p:VehicleParts,d:Design,lod:number):void {
   // Raised commercial cabs have proper running steps and door glazing.
   if(d.type==='cab'&&lod<2)for(const side of [-1,1]){const z=d.cabin[2]-.1;for(let i=0;i<2;i++)round(p,'metal',side*(w-.045),.65+i*.19,z,.25,.07,.45,.02,lod);}
 }
-export function referenceCoachwork(p:VehicleParts,lod:0|1|2):void {
+export function referenceCoachwork(p:VehicleParts,lod:0|1|2,openCabin=false):void {
   const authored=designs[p.spec.id],sections=authored.sections.map((v,i)=>[v[0],i===0?Math.max(.92,v[1]):i===authored.sections.length-1?Math.max(.97,v[1]):v[1],v[2]] as const);
   const d={...authored,sections};
-  shell(p,d,lod);
+  shell(p,d,lod,openCabin);
   canopy(p,d,lod);aero(p,d,lod);utility(p,d,lod);appointments(p,d,lod);
   p.group.userData.referenceModel={version:2,body:'curved skin with open wheel wells',frame:'metres, +Y up, -Z forward',lod};
 }

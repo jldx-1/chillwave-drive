@@ -1,5 +1,6 @@
 import { automotiveFinish } from './automotive-materials';
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries,mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CYBER_VEHICLES,type CyberModel,type CyberVehicleSpec } from './cyber-vehicles';
 import { VEHICLE_LAMPS } from './lamp-levels';
@@ -132,21 +133,52 @@ function wheels(p:Parts,lod:number,trailer?:THREE.Group):void {
 /** Immutable, shared model templates: a full prefab and two simplified LODs per identity. */
 export function cyberPrefab(id:CyberModel,lod:0|1|2=0):THREE.Group {
   const key=id+':'+lod;if(sources.has(key))return sources.get(key)!;
+  const root=buildExterior(id,lod,false); sources.set(key,root); return root;
+}
+
+function buildExterior(id:CyberModel,lod:0|1|2,openCabin:boolean):THREE.Group {
   const spec=CYBER_VEHICLES[id],root=new THREE.Group();root.name=spec.name;root.userData.cyberModel=id;
-  const p=new Parts(spec,root);referenceCoachwork(p,lod);lamps(p,lod);wheels(p,lod,root.getObjectByName('TrailerPivot') as THREE.Group|undefined);p.finish();
-  root.updateMatrixWorld(true);sources.set(key,root);return root;
+  const p=new Parts(spec,root);referenceCoachwork(p,lod,openCabin);lamps(p,lod);wheels(p,lod,root.getObjectByName('TrailerPivot') as THREE.Group|undefined);p.finish();
+  root.updateMatrixWorld(true);return root;
 }
 
 /** Fully modeled cockpit for the playable NEBULA, using the same exterior prefab. */
 export function cyberPlayerPrefab():THREE.Group {
-  const group=cyberPrefab('nebula').clone(true),p=new Parts(CYBER_VEHICLES.nebula,group);
+  const group=buildExterior('nebula',0,true),p=new Parts(CYBER_VEHICLES.nebula,group);
   group.userData.playerRig=true;group.userData.scale=1;group.userData.exhaustMounts=[[-.11,.35,CYBER_VEHICLES.nebula.length/2+.03],[.11,.35,CYBER_VEHICLES.nebula.length/2+.03]];group.userData.eye=[-.335,1.015,.14];
-  p.box('trim',0,.71,-.43,1.5,.17,.45);p.box('trim',0,.33,.22,1.46,.08,1.55);
+  // A molded crash pad follows the cowl, with a shaded instrument binnacle,
+  // demister slots and a brushed rail on the passenger side.
+  const dash=new RoundedBoxGeometry(1.53,.22,.49,2,.055);
+  p.shape('trim',dash,0,.72,-.71);dash.dispose();
+  const binnacle=new RoundedBoxGeometry(.43,.15,.12,2,.025);
+  p.shape('carbon',binnacle,-.335,.825,-.489);binnacle.dispose();
+  p.box('trim',-.335,.897,-.456,.45,.023,.12,-.09);
+  p.line('metal',[-.075,.768,-.456],[.67,.759,-.473],.012,.012);
+  for(const x of [-.64,.39,.62]){
+    p.box('carbon',x,.795,-.475,.16,.056,.022);
+    for(const y of [.784,.8,.816])p.box('metal',x,y,-.461,.138,.004,.008);
+    p.box('carbon',x,.832,-.84,.18,.008,.045);
+  }
+  p.box('trim',0,.34,.11,1.47,.08,2.34);
+  p.box('trim',0,.55,-.93,1.45,.44,.10);
+  p.box('carbon',0,.46,.1,.21,.18,.97);
+  p.box('trim',0,.56,1.1,1.48,.48,.15);
+  for(const side of [-1,1])p.box('trim',side*.68,.54,.10,.075,.39,1.95);
   for(const side of [-1,1]){p.box('trim',side*.4,.51,.35,.5,.16,.55);p.box('trim',side*.4,.7,.6,.48,.53,.12,-.13);}
   p.finish();
   const steering=new THREE.Group();steering.name='Steering';steering.position.set(-.335,.77,-.22);
-  const rim=new THREE.Mesh(new THREE.TorusGeometry(.15,.016,6,24),material('trim',CYBER_VEHICLES.nebula));steering.add(rim);
-  for(const side of [-1,1]){const spoke=new THREE.Mesh(new THREE.BoxGeometry(.12,.025,.025),material('metal',CYBER_VEHICLES.nebula));spoke.position.x=side*.07;steering.add(spoke);}group.add(steering);
+  const wheel=new Parts(CYBER_VEHICLES.nebula,steering);
+  const rim=new THREE.TorusGeometry(.15,.016,8,48);
+  wheel.shape('trim',rim,0,0,0);rim.dispose();
+  const hub=new RoundedBoxGeometry(.12,.067,.042,2,.018);
+  wheel.shape('carbon',hub,0,-.008,.015);hub.dispose();
+  for(const side of [-1,1]){
+    wheel.line('metal',[side*.046,-.012,0],[side*.138,.04,0],.022,.018);
+    wheel.box('trim',side*.076,.003,.012,.049,.026,.013,0,0,side*.26);
+  }
+  wheel.line('metal',[0,-.027,0],[0,-.142,0],.024,.018);
+  wheel.box('accent',0,-.005,.039,.034,.004,.003);
+  wheel.finish();group.add(steering);
   const mirrors=[['Mirror_Center',0,1.11,-.43,.35,.11],['Mirror_Left',-1.01,.92,-.6,.16,.085],['Mirror_Right',1.01,.92,-.6,.16,.085]]as const;
   for(const [name,x,y,z,w,h]of mirrors){const g=new THREE.PlaneGeometry(w,h);g.translate(x,y,z);const m=new THREE.Mesh(g,material('metal',CYBER_VEHICLES.nebula));m.name=name;group.add(m);}
   for(let i=0;i<2;i++) {
