@@ -4,8 +4,8 @@ import { bridgeForChunk, type Skybridge } from './city-infrastructure';
 import { overpassesAt, districtPassagesAt } from './road';
 
 export const RAIN = { windX: 1.1, windZ: .45, fall: 9.5, exposure: .018 };
-export const GLASS = { width: 1.48, height: .80, baseY: .914, baseZ: -.874, upY: .455, upZ: .89 };
-export const WIPER_AXIS = [0, .89, -.455] as const;
+export const GLASS = { width: 1.34, height: .85, baseY: .755, baseZ: -1.065, upY: .532, upZ: .847 };
+export const WIPER_AXIS = [0, GLASS.upZ, -GLASS.upY] as const;
 /** Shared by the physical blades and the water simulation, including a parked interval. */
 export function wiperSweep(time: number, index: number, reduced: boolean): number {
   if (reduced) return 0;

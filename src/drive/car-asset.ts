@@ -2,6 +2,7 @@ import { automotiveFinish } from './automotive-materials';
 import { freezeMeshTransforms } from './matrix-updates';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { fleetRenderSource, fleetSurfaceMaterial } from './fleet-surfaces';
 import { cyberPlayerPrefab } from './cyber-prefabs';
 
 let loaded: Promise<THREE.Group> | undefined;
@@ -20,7 +21,7 @@ export interface PlayerCarRig {
   windows: THREE.MeshPhysicalMaterial[]; unique: THREE.Material[]; owned: THREE.BufferGeometry[];
 }
 export async function buildPlayerCar(color: string): Promise<PlayerCarRig> {
-  return rigCanonicalPlayer(await playerCarAsset(), color);
+  return rigCanonicalPlayer(fleetRenderSource(await playerCarAsset()), color);
 }
 
 /** Bake the source transforms, keeping wheels, calipers, steering and wipers independent. */
@@ -186,6 +187,7 @@ export function rigCanonicalPlayer(source: THREE.Group, color: string): PlayerCa
   group.traverse(o => {
     if (!(o instanceof THREE.Mesh)) return;
     const material = (original: THREE.Material) => {
+      if(original===fleetSurfaceMaterial) return original;
       let m = cache.get(original); if (m) return m;
       m = original instanceof THREE.MeshPhysicalMaterial ? original.clone() : new THREE.MeshPhysicalMaterial();
       if (!(original instanceof THREE.MeshPhysicalMaterial) && original instanceof THREE.MeshStandardMaterial) THREE.MeshStandardMaterial.prototype.copy.call(m, original);
@@ -202,7 +204,7 @@ export function rigCanonicalPlayer(source: THREE.Group, color: string): PlayerCa
           shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nvec2 cells=carSurface.xz*150.;vec2 bead=fract(cells)-.5;float water=smoothstep(.24,.06,length(bead))*step(.978,fract(sin(dot(floor(cells),vec2(12.9898,78.233)))*43758.5453));normal=normalize(normal+vec3(bead*water*.14,0.));roughnessFactor=mix(roughnessFactor,.08,water);');
         };
       }
-      if (role === 'window' || role==='glass' || /EXT_Glass_Windows/.test(m.name)) {m.color.set('#aec2d0');m.transparent=true;m.opacity=.18;m.depthWrite=false;m.side=THREE.DoubleSide;windows.push(m);}
+      if (role === 'window' || role==='glass' || /EXT_Glass_Windows/.test(m.name)) {m.color.set('#aec2d0');m.transparent=true;m.opacity=.18;m.depthWrite=false;m.side=THREE.DoubleSide;m.forceSinglePass=true;windows.push(m);}
       if (role === 'head') headlamps.push(m);
       if (role === 'brake') lamps.push(m);
       if(role==='reverse')reverseLamps.push(m);if(role==='turn')turnLamps.push(m);

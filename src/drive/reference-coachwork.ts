@@ -1,5 +1,6 @@
 /** Reference-sheet reconstruction in metres. -Z is the nose; no image planes are used. */
 import * as THREE from 'three';
+import { cobaltCoachwork } from './cobalt-coupe';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { CyberVehicleSpec } from './cyber-vehicles';
 
@@ -16,7 +17,6 @@ type Section=readonly [z:number,width:number,deck:number];
 interface Design { sections:readonly Section[]; sill:number; cabin:readonly [start:number,roofStart:number,roofEnd:number,end:number,base:number,roof:number,width:number]; type:'coupe'|'sedan'|'suv'|'taxi'|'van'|'bus'|'cab'; wing?:number; }
 /** Individual plan/side profiles; the sheet names differ, so gameplay identities remain stable. */
 const designs:Record<string,Design>={
-  nebula:{sections:[[-1,.77,.51],[-.85,.94,.62],[-.60,1,.69],[-.3,.89,.72],[.15,.87,.75],[.6,1,.81],[.86,.97,.77],[1,.85,.69]],sill:.24,cabin:[-1.15,-.43,.36,1.36,.73,1.24,.81],type:'coupe',wing:.98},
   vortex:{sections:[[-1,.84,.58],[-.82,.98,.69],[-.6,1,.74],[-.3,.91,.77],[.2,.91,.79],[.62,1,.84],[.9,.95,.8],[1,.89,.73]],sill:.29,cabin:[-1.32,-.54,.55,1.62,.77,1.33,.87],type:'sedan',wing:1.05},
   phantom:{sections:[[-1,.73,.51],[-.8,.94,.64],[-.61,1,.72],[-.28,.88,.74],[.3,.88,.76],[.62,1,.82],[.89,.94,.77],[1,.84,.68]],sill:.27,cabin:[-1.3,-.48,.38,1.6,.74,1.29,.8],type:'coupe'},
   vector:{sections:[[-1,.78,.4],[-.84,.96,.52],[-.62,1,.72],[-.2,.79,.62],[.24,.82,.64],[.62,1,.79],[.86,.99,.72],[1,.87,.6]],sill:.21,cabin:[-1.27,-.5,.28,1.27,.63,1.11,.72],type:'coupe',wing:.96},
@@ -217,8 +217,8 @@ function aero(p:VehicleParts,d:Design,lod:number):void {
   p.box('carbon',0,d.sill+.1,L-.045,s.width*.66,.18,.16);
   for(let i=-3;i<=3;i++)p.box('trim',i*s.width*.105,d.sill+.03,L-.055,.023,.2,.22,-.16);
   for(const side of [-1,1]){
-    const g=new THREE.TorusGeometry(low?.073:.065,.014,6,lod===0?20:12);p.shape('metal',g,side*(s.id==='nebula'?.11:w*.65),d.sill+.11,L+.028);g.dispose();
-    p.shape('trim',new THREE.CircleGeometry(low?.057:.05,12),side*(s.id==='nebula'?.11:w*.65),d.sill+.11,L+.025);
+    const g=new THREE.TorusGeometry(low?.073:.065,.014,6,lod===0?20:12);p.shape('metal',g,side*w*.65,d.sill+.11,L+.028);g.dispose();
+    p.shape('trim',new THREE.CircleGeometry(low?.057:.05,12),side*w*.65,d.sill+.11,L+.025);
   }
   if(d.wing){const z=L-.34,y=d.wing;
     for(const side of [-1,1]){p.line('metal',[side*w*.48,rear,z],[side*w*.48,y,z+.04],.035,.09);round(p,'paint',side*w*.86,y+.055,z,.035,.15,.28,.01,lod);}
@@ -328,6 +328,7 @@ function utility(p:VehicleParts,d:Design,lod:number):void {
   if(d.type==='cab'&&lod<2)for(const side of [-1,1]){const z=d.cabin[2]-.1;for(let i=0;i<2;i++)round(p,'metal',side*(w-.045),.65+i*.19,z,.25,.07,.45,.02,lod);}
 }
 export function referenceCoachwork(p:VehicleParts,lod:0|1|2,openCabin=false):void {
+  if(p.spec.id==='nebula') return cobaltCoachwork(p,lod);
   const authored=designs[p.spec.id],sections=authored.sections.map((v,i)=>[v[0],i===0?Math.max(.92,v[1]):i===authored.sections.length-1?Math.max(.97,v[1]):v[1],v[2]] as const);
   const d={...authored,sections};
   shell(p,d,lod,openCabin);

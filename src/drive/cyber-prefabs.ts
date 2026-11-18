@@ -4,15 +4,16 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries,mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CYBER_VEHICLES,type CyberModel,type CyberVehicleSpec } from './cyber-vehicles';
 import { VEHICLE_LAMPS } from './lamp-levels';
+import { cobaltSpokes, COBALT_EXHAUSTS } from './cobalt-coupe';
 import { referenceCoachwork,type VehicleSurface } from './reference-coachwork';
 
 type Role=VehicleSurface;
 const box=new THREE.BoxGeometry(1,1,1);
 const sources=new Map<string,THREE.Group>(),library=new Map<string,THREE.MeshStandardMaterial>();
 function material(role:Role,s:CyberVehicleSpec,side=''):THREE.MeshStandardMaterial {
-  const key=role+':'+(role==='paint'||role==='brake'||role==='glass'&&s.id==='orbit'?s.id:role==='accent'?s.accent:'')+side;
+  const key=role+':'+(role==='paint'||role==='brake'||(role==='glass'&&s.id==='orbit'||['head','caliper','lens'].includes(role)&&s.id==='nebula')?s.id:role==='accent'?s.accent:'')+side;
   if(library.has(key))return library.get(key)!;
-  const colors:Record<Role,string>={paint:s.colors[0],livery:'#d9e8f3',caliper:'#ce325a',rotor:'#35404c',trim:'#111924',carbon:'#202735',metal:'#7b8c9b',rubber:'#101215',glass:'#1a3546',lens:'#c1d7e3',head:'#d7f0ff',brake:s.id==='nebula'?'#fa389c':s.id==='vector'?'#fa408a':'#d31d38',turn:'#e59e35',reverse:'#b9c6d2',red:'#ef2344',blue:'#247bea',amber:'#c18935',accent:s.accent,interior:'#a5805e'};
+  const colors:Record<Role,string>={paint:s.colors[0],livery:'#d9e8f3',caliper:s.id==='nebula'?'#95291e':'#ce325a',rotor:'#35404c',trim:'#111924',carbon:'#202735',metal:'#7b8c9b',rubber:'#101215',glass:'#1a3546',lens:'#c1d7e3',head:s.id==='nebula'?'#3bd6ff':'#d7f0ff',brake:s.id==='nebula'?'#f3061c':s.id==='vector'?'#fa408a':'#d31d38',turn:'#e59e35',reverse:'#b9c6d2',red:'#ef2344',blue:'#247bea',amber:'#c18935',accent:s.accent,interior:'#a5805e'};
   const settings={color:colors[role],roughness:role==='rubber'?.94:role==='trim'?.67:role==='carbon'?.55:role==='paint'?.28:.32,metalness:['paint','metal'].includes(role)?.72:.15};
   const m=role==='paint'?new THREE.MeshPhysicalMaterial({...settings,clearcoat:1,clearcoatRoughness:.16}):new THREE.MeshStandardMaterial(settings);
   m.name=`cyber-${role}-${side}`;m.userData={vehicleRole:role,vehicleSide:side,cyber:true};
@@ -21,7 +22,7 @@ function material(role:Role,s:CyberVehicleSpec,side=''):THREE.MeshStandardMateri
   }
   // Smoked exterior glass stays opaque in traffic. The player rig uses transparent glazing.
   if(role==='glass'){m.metalness=.65;m.roughness=.12;if(s.id==='orbit'){m.transparent=true;m.opacity=.35;m.depthWrite=false;m.side=THREE.DoubleSide;}}
-  if(role==='lens'){m.metalness=.05;m.roughness=.07;m.transparent=true;m.opacity=.12;m.depthWrite=false;}
+  if(role==='lens'){m.metalness=.05;m.roughness=.07;m.transparent=true;m.opacity=s.id==='nebula'?.36:.12;if(s.id==='nebula')m.color.set('#233949');m.depthWrite=false;}
   automotiveFinish(m,role);
   library.set(key,m);return m;
 }
@@ -62,7 +63,6 @@ function lamps(p:Parts,lod:number):void {
     const x=side*w*.7;
     switch(id) {
       case 'vortex':segment('head',x,y,f,width*.2,.035,side*.19);segment('head',side*w*.86,y-.07,f,.035,.17,side*.15);segment('brake',x,ry,r,width*.22,.045,-side*.22);segment('brake',side*w*.86,ry+.06,r,.035,.18,side*.22);break;
-      case 'nebula':segment('head',x,y,f,width*.2,.035,side*.25);segment('head',side*w*.86,y-.07,f,.035,.17,side*.15);segment('brake',x,ry,r,width*.25,.04,side*.08);break;
       case 'lumen':case 'pulse':segment('head',side*w*.81,y,f,.045,id==='pulse'?.49:.22);segment('brake',x,ry,r,width*.23,.055,side*.11);break;
       case 'sentinel':case 'mira':case 'aegis':segment('head',x,y,f,width*.19,.055);segment('head',side*w*.88,y-.1,f,.04,.2);segment('brake',side*w*.86,ry,r,.055,id==='mira'?.45:.61);break;
       case 'vector':for(let i=0;i<3;i++)segment('head',side*(w*.6+i*.11),y+i*.03,f,.07,.027,side*.4);segment('brake',x,ry,r,width*.25,.035,side*.14);segment('brake',side*w*.92,ry+.05,r,.035,.2);break;
@@ -77,7 +77,7 @@ function lamps(p:Parts,lod:number):void {
   }
   const frontBar=['vortex','sentinel','aurora','mira','nova','cargo'].includes(id);
   if(frontBar)segment('accent',0,y+.06,f,width*.67,.022);
-  if(!['pulse','cargo','titan','barricade'].includes(id))segment('brake',0,ry+.01,r,width*.62,id==='nebula'?.035:.022);
+  if(!['pulse','cargo','titan','barricade'].includes(id))segment('brake',0,ry+.01,r,width*.62,.022);
   if(lod<2)for(const side of [-1,1])p.box('accent',side*(w-.035),.39,0,.025,.028,Math.min(2.5,length*.5));
   if(emergency) {
     for(const side of [-1,1]) {
@@ -113,7 +113,8 @@ function wheels(p:Parts,lod:number,trailer?:THREE.Group):void {
       q.shape('rotor',disc,side*.058,0,0,r*.61,.018,r*.61,0,0,Math.PI/2);
       const count=s.wheels==='turbine'?9:s.wheels==='luxury'?10:s.wheels==='performance'?6:s.wheels==='armored'?6:5;
       if(s.wheels==='covered')q.shape('trim',disc,face,0,0,r*.72,.018,r*.72,0,0,Math.PI/2);
-      for(let spoke=0;spoke<count;spoke++) {
+      if(s.id==='nebula') cobaltSpokes(q,face,side,r);
+      else for(let spoke=0;spoke<count;spoke++) {
         const a=spoke/count*Math.PI*2,b=a+(s.wheels==='turbine'?.38:.1);
         for(const fork of s.wheels==='performance'?[-.075,.075]:[0])q.line('metal',[face,Math.cos(a)*r*.18,Math.sin(a)*r*.18],[face,Math.cos(b+fork)*r*.73,Math.sin(b+fork)*r*.73],s.wheels==='commercial'?.065:s.wheels==='armored'?.055:.027,.025);
       }
@@ -126,7 +127,7 @@ function wheels(p:Parts,lod:number,trailer?:THREE.Group):void {
       }
     }
     q.finish();
-    if(lod===0){const caliper=new THREE.Mesh(new THREE.BoxGeometry(.055,r*.46,.09),material('caliper',s));caliper.name='BrakeCaliper';caliper.position.set(side*.09,r*.12,-r*.44);pivot.add(caliper);}
+    if(lod===0){const caliperShape=s.id==='nebula'?new RoundedBoxGeometry(.05,r*.38,.073,1,.016):new THREE.BoxGeometry(.055,r*.46,.09);const caliper=new THREE.Mesh(caliperShape,material('caliper',s));caliper.name='BrakeCaliper';caliper.position.set(side*.09,r*.12,-r*.44);pivot.add(caliper);}
   }
   tire.dispose();ring.dispose();disc.dispose();
 }
@@ -138,14 +139,17 @@ export function cyberPrefab(id:CyberModel,lod:0|1|2=0):THREE.Group {
 
 function buildExterior(id:CyberModel,lod:0|1|2,openCabin:boolean):THREE.Group {
   const spec=CYBER_VEHICLES[id],root=new THREE.Group();root.name=spec.name;root.userData.cyberModel=id;
-  const p=new Parts(spec,root);referenceCoachwork(p,lod,openCabin);lamps(p,lod);wheels(p,lod,root.getObjectByName('TrailerPivot') as THREE.Group|undefined);p.finish();
+  const p=new Parts(spec,root);
+  referenceCoachwork(p,lod,openCabin);
+  if(id!=='nebula') lamps(p,lod); // The coupe builds its lamps into the body apertures.
+  wheels(p,lod,root.getObjectByName('TrailerPivot') as THREE.Group|undefined);p.finish();
   root.updateMatrixWorld(true);return root;
 }
 
 /** Fully modeled cockpit for the playable NEBULA, using the same exterior prefab. */
 export function cyberPlayerPrefab():THREE.Group {
   const group=buildExterior('nebula',0,true),p=new Parts(CYBER_VEHICLES.nebula,group);
-  group.userData.playerRig=true;group.userData.scale=1;group.userData.exhaustMounts=[[-.11,.35,CYBER_VEHICLES.nebula.length/2+.03],[.11,.35,CYBER_VEHICLES.nebula.length/2+.03]];group.userData.eye=[-.335,1.015,.14];
+  group.userData.playerRig=true;group.userData.scale=1;group.userData.exhaustMounts=COBALT_EXHAUSTS.map(point=>[...point]);group.userData.eye=[-.335,1.015,.14];
   // A molded crash pad follows the cowl, with a shaded instrument binnacle,
   // demister slots and a brushed rail on the passenger side.
   const dash=new RoundedBoxGeometry(1.53,.22,.49,2,.055);
@@ -164,7 +168,18 @@ export function cyberPlayerPrefab():THREE.Group {
   p.box('carbon',0,.46,.1,.21,.18,.97);
   p.box('trim',0,.56,1.1,1.48,.48,.15);
   for(const side of [-1,1])p.box('trim',side*.68,.54,.10,.075,.39,1.95);
-  for(const side of [-1,1]){p.box('trim',side*.4,.51,.35,.5,.16,.55);p.box('trim',side*.4,.7,.6,.48,.53,.12,-.13);}
+  const cushion=new RoundedBoxGeometry(.46,.14,.5,2,.055);
+  const seatBack=new RoundedBoxGeometry(.425,.422,.104,2,.041);
+  const headrest=new RoundedBoxGeometry(.225,.176,.108,2,.042);
+  for(const side of [-1,1]){
+    p.shape('trim',cushion,side*.36,.487,.25);
+    p.shape('trim',seatBack,side*.36,.699,.451,1,1,1,.13);
+    p.shape('carbon',headrest,side*.36,.949,.49,1,1,1,.1);
+    for(const bolster of [-1,1])p.line('trim',[side*.36+bolster*.181,.561,.374],[side*.36+bolster*.161,.852,.431],.058,.09);
+  }
+  cushion.dispose();seatBack.dispose();headrest.dispose();
+  p.line('trim',[0,1.207,-.365],[0,1.116,-.454],.021,.025);
+  p.box('trim',0,1.11,-.439,.366,.122,.016);
   p.finish();
   const steering=new THREE.Group();steering.name='Steering';steering.position.set(-.335,.77,-.22);
   const wheel=new Parts(CYBER_VEHICLES.nebula,steering);
@@ -179,13 +194,25 @@ export function cyberPlayerPrefab():THREE.Group {
   wheel.line('metal',[0,-.027,0],[0,-.142,0],.024,.018);
   wheel.box('accent',0,-.005,.039,.034,.004,.003);
   wheel.finish();group.add(steering);
-  const mirrors=[['Mirror_Center',0,1.11,-.43,.35,.11],['Mirror_Left',-1.01,.92,-.6,.16,.085],['Mirror_Right',1.01,.92,-.6,.16,.085]]as const;
-  for(const [name,x,y,z,w,h]of mirrors){const g=new THREE.PlaneGeometry(w,h);g.translate(x,y,z);const m=new THREE.Mesh(g,material('metal',CYBER_VEHICLES.nebula));m.name=name;group.add(m);}
+  const mirrors=[['Mirror_Center',0,1.11,-.43,.35,.11],['Mirror_Left',-1.005,.925,-.493,.163,.072],['Mirror_Right',1.005,.925,-.493,.163,.072]]as const;
+  for(const [name,x,y,z,w,h]of mirrors){const g=name==='Mirror_Center'?new THREE.PlaneGeometry(w,h):new THREE.CircleGeometry(1,24).scale(w/2,h/2,1);g.translate(x,y,z);const m=new THREE.Mesh(g,material('metal',CYBER_VEHICLES.nebula));m.name=name;group.add(m);}
   for(let i=0;i<2;i++) {
-    const pivot=new THREE.Group();pivot.name=`Wiper_${i}`;pivot.position.set(i===0?-.55:.12,.76,-.98);
-    for(let j=0;j<3;j++){const blade=new THREE.Mesh(new THREE.BoxGeometry(j===2?.45:.24,.012,.016),material('trim',CYBER_VEHICLES.nebula));blade.position.set(.1+j*.12,j*.025,j*.035);blade.name=`GEO_Wiper${i*3+j}`;pivot.add(blade);}group.add(pivot);
+    const pivot=new THREE.Group();pivot.name=`Wiper_${i}`;pivot.position.set(i===0?-.55:.085,i===0?.818:.833,-.995);
+    const arm=new THREE.BoxGeometry(.245,.009,.013).rotateZ(.16).rotateY(-.27).translate(.113,.02,.033);
+    const bracket=new THREE.BoxGeometry(.065,.011,.015).rotateY(-.23).translate(.251,.043,.075);
+    const blade=new THREE.BoxGeometry(.443,.013,.018).translate(.299,.054,.083);
+    [arm,bracket,blade].forEach((geometry,j)=>{
+      const mesh=new THREE.Mesh(geometry,material('trim',CYBER_VEHICLES.nebula));
+      mesh.name=`GEO_Wiper${i*3+j}`;pivot.add(mesh);
+    });
+    group.add(pivot);
   }
-  // Exported cockpit model has the reference coupe's cyan finish as well as the in-game rig.
-  group.traverse(o=>{if(o instanceof THREE.Mesh&&!Array.isArray(o.material)&&o.material.userData.vehicleRole==='paint'){o.material=o.material.clone();(o.material as THREE.MeshStandardMaterial).color.set('#00a8d6');}});
+  // Preserve the visible cockpit in standalone exports as well as the live rain-glass rig.
+  group.traverse(node=>{
+    if(!(node instanceof THREE.Mesh)||node.material.userData?.vehicleRole!=='glass') return;
+    const glass=node.material.clone() as THREE.MeshStandardMaterial;
+    glass.color.set('#162939');glass.transparent=true;glass.opacity=.56;glass.depthWrite=false;glass.side=THREE.DoubleSide;
+    node.material=glass;node.castShadow=false;
+  });
   return group;
 }

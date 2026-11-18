@@ -18,7 +18,7 @@ export const CYBER_VEHICLES:Record<CyberModel,CyberVehicleSpec>={
   barricade:car('barricade','BARRICADE-12','police',6.4,2.45,2.5,.5,4.25,6900,'armored',['#333d47'],'#399cda',88,5.2,.57,0,'police',[-2.05,.6,2.05]),
   aurora:car('aurora','AURORA LX','sedan',5.2,2,1.45,.36,3.24,2050,'luxury',['#dde5e9','#41475a','#739cbb'],'#89dcff',33,2.5,.8,16),
   lumen:car('lumen','LUMEN-E','hatchback',4.65,1.86,1.48,.32,2.83,1550,'covered',['#94a3ad','#233b5c','#3c515b','#2e9e98'],'#50b9c9',31,2.8,1,32),
-  nebula:car('nebula','NEBULA XR','sport',4.55,2,1.25,.345,2.72,1480,'performance',['#542f87','#1263a3','#252535'],'#df48b6',43,4.3,1.12,9),
+  nebula:car('nebula','NEBULA XR','sport',4.55,2,1.25,.345,2.72,1480,'performance',['#0737a2','#193e89','#244eaa'],'#56cefa',43,4.3,1.12,9),
   vector:car('vector','VECTOR GT','sport',4.75,2.15,1.12,.35,2.95,1510,'performance',['#19abc6','#432c77','#263047'],'#ff52bf',54,5.4,1.2,2),
   mira:car('mira','MIRA-5','sedan',4.8,1.95,1.72,.32,3.03,1950,'covered',['#d9e4e5','#a4c5c8'],'#52d7c5',28,2,.7,12),
   pulse:car('pulse','PULSE CARGO','truck',5.5,2.1,2.45,.38,3.4,3100,'commercial',['#c8d1d6','#303b49','#c08c52'],'#5ebbd1',27,1.8,.63,10),

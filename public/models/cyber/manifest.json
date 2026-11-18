@@ -1,7 +1,7 @@
 {
   "version": 2,
   "frame": "metres, +Y up, -Z forward, road Y=0",
-  "source": "src/drive/reference-coachwork.ts",
+  "source": "src/drive/cyber-prefabs.ts",
   "models": [
     {
       "id": "vortex",
@@ -644,11 +644,11 @@
       "lod": 0,
       "file": "nebula-lod0.glb",
       "name": "NEBULA XR",
-      "bytes": 952752,
-      "sha256": "f352719489688073c23f1a42dd5ccc027a96ff91bd8d073492771c04b195845a",
-      "vertices": 22898,
-      "triangles": 29708,
-      "meshes": 37,
+      "bytes": 1038680,
+      "sha256": "c0c97a6451eec052f954d9dc95ee60ff4956145b30b83fa588e80c5fafd8a0b3",
+      "vertices": 25071,
+      "triangles": 32830,
+      "meshes": 38,
       "wheels": [
         "Wheel_FL",
         "Wheel_RL",
@@ -657,14 +657,14 @@
       ],
       "bounds": {
         "min": [
-          -1.1100000143051147,
+          -1.1230000257492065,
           0.01200000119209288,
-          -2.359999895095825
+          -2.2899999618530273
         ],
         "max": [
-          1.1100000143051147,
-          1.2709980010986328,
-          2.359999895095825
+          1.1230000257492065,
+          1.25,
+          2.2860000133514404
         ]
       },
       "collision": {
@@ -679,11 +679,11 @@
       "lod": 1,
       "file": "nebula-lod1.glb",
       "name": "NEBULA XR",
-      "bytes": 532036,
-      "sha256": "a155c98d1d53578d98c959a7b3c7cc831533cb601ee494d659cd24d492f8cb1c",
-      "vertices": 12510,
-      "triangles": 16156,
-      "meshes": 31,
+      "bytes": 514964,
+      "sha256": "684fa2f2c585960c6fe1b49137ed8556eefe4c8580f7d30b5d6670bb170c9552",
+      "vertices": 11740,
+      "triangles": 16790,
+      "meshes": 34,
       "wheels": [
         "Wheel_FL",
         "Wheel_RL",
@@ -692,14 +692,14 @@
       ],
       "bounds": {
         "min": [
-          -1.1100000143051147,
+          -1.1230000257492065,
           0.01200000119209288,
-          -2.3475000858306885
+          -2.2899999618530273
         ],
         "max": [
-          1.1100000143051147,
-          1.2709980010986328,
-          2.3475000858306885
+          1.1230000257492065,
+          1.25,
+          2.2860000133514404
         ]
       },
       "collision": {
@@ -714,11 +714,11 @@
       "lod": 2,
       "file": "nebula-lod2.glb",
       "name": "NEBULA XR",
-      "bytes": 83056,
-      "sha256": "6a5c2605a3a3d821e4d352218e5d8a67dd581079e29c8ccfadb8a48812d9aef4",
-      "vertices": 1765,
-      "triangles": 1860,
-      "meshes": 13,
+      "bytes": 98380,
+      "sha256": "2ec8d42939b6ade9f9d1eeecd4d3ea22c0c835ed5bb0c23055156b19b0f95609",
+      "vertices": 2114,
+      "triangles": 2376,
+      "meshes": 14,
       "wheels": [
         "Wheel_FL",
         "Wheel_RL",
@@ -729,12 +729,12 @@
         "min": [
           -1.0200000059604646,
           0.01200000119209288,
-          -2.3475000858306885
+          -2.2899999618530273
         ],
         "max": [
           1.0200000059604646,
-          1.2480000257492065,
-          2.3475000858306885
+          1.25,
+          2.2860000133514404
         ]
       },
       "collision": {
@@ -1619,11 +1619,11 @@
       "lod": "player",
       "file": "nebula-player.glb",
       "name": "NEBULA XR",
-      "bytes": 1038980,
-      "sha256": "278bdd4ba248ffad8050afe9751b1367f4f7c3657902b3ff36188bcf7f9de578",
-      "vertices": 24779,
-      "triangles": 31434,
-      "meshes": 53,
+      "bytes": 1186996,
+      "sha256": "fc848f6e6563076ef598295d5c072c1e856e827a85ecf7f4d53d22ecff7ddfed",
+      "vertices": 28460,
+      "triangles": 36840,
+      "meshes": 54,
       "wheels": [
         "Wheel_FL",
         "Wheel_RL",
@@ -1632,14 +1632,14 @@
       ],
       "bounds": {
         "min": [
-          -1.1100000143051147,
+          -1.1230000257492065,
           0.01200000119209288,
-          -2.359999895095825
+          -2.2899999618530273
         ],
         "max": [
-          1.1100000143051147,
-          1.2709980010986328,
-          2.359999895095825
+          1.1230000257492065,
+          1.25,
+          2.2860000133514404
         ]
       },
       "collision": {

@@ -49,7 +49,7 @@ export class DriveScene {
   private loadingTimings = {shaderWarmupMs:0,environmentCaptureMs:0,readyMs:0};
   readonly scene = new THREE.Scene();
   readonly renderer: THREE.WebGLRenderer;
-  readonly player = new CarVisual('#00a8d6', true);
+  readonly player = new CarVisual(CYBER_VEHICLES.nebula.colors[0], true);
   readonly rearTarget = new THREE.WebGLRenderTarget(512, 192);
   readonly rearCamera = new THREE.PerspectiveCamera(65, 512 / 192, .1, 180);
   readonly rain: THREE.LineSegments;

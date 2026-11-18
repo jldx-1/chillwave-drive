@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {describe,it,expect} from 'vitest';
-import {rigCanonicalPlayer} from '../src/drive/car-asset';
+import {buildPlayerCar,rigCanonicalPlayer} from '../src/drive/car-asset';
 import {cyberPlayerPrefab,cyberPrefab} from '../src/drive/cyber-prefabs';
 import {rigFleetCar,animateFleetRig,disposeFleetRig} from '../src/drive/fleet-asset';
 import {fleetRenderSource,fleetSurfaceMaterial} from '../src/drive/fleet-surfaces';
@@ -52,6 +52,18 @@ describe('automotive finishes and visible lighting',()=>{
     expect(accent.emissiveIntensity).toBeGreaterThan(2);
     expect(VEHICLE_LAMPS.brake).toBeGreaterThan(VEHICLE_LAMPS.tail*2);
     disposeFleetRig(rig);
+  });
+  it('draws each playable wheel in one batch and keeps its shared finish alive across drives',async()=>{
+    const first=await buildPlayerCar('#0737a2'),second=await buildPlayerCar('#224477');
+    for(const spin of [...first.spins,...second.spins]){
+      expect(spin.children).toHaveLength(1);
+      expect((spin.children[0] as THREE.Mesh).material).toBe(fleetSurfaceMaterial);
+    }
+    for(const rig of [first,second]){
+      expect(rig.unique).not.toContain(fleetSurfaceMaterial);
+      expect(rig.windows.every(m=>m.forceSinglePass)).toBe(true);
+      rig.unique.forEach(m=>m.dispose());
+    }
   });
   it('preserves player damage and wet paint hooks alongside the metallic finish',()=>{
     const rig=rigCanonicalPlayer(cyberPlayerPrefab(),'#00a8d6');

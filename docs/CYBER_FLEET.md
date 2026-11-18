@@ -36,7 +36,7 @@ The supplied sheets contain several overlapping lineups with different names. Th
 
 | Game identity | Reference used for its exterior |
 | --- | --- |
-| NEBULA XR / player | Detailed NEXUS racing coupe sheet: wide haunches, open arches, curved canopy, hood extractors, side intakes, thin cambered wing, central twin exhaust |
+| NEBULA XR / player | Cobalt coupe concept with swept cyan headlights, deep side intakes, a glazed mid-engine bay, four red tail rings and high-mounted twin exhausts |
 | VORTEX-9 | Detailed ENFORCER interceptor and VORTEX fleet panels: contrasting police doors, pushbar, roof emitters, wing and rear diffuser |
 | SENTINEL-X | Armored SENTINEL fleet panels and VOLTERA crossover proportions: broad hood, upright cabin, roof rails, steps and reinforced arches |
 | PHANTOM-6 | PHANTOM fleet panels: seamless low coupe, dark glazing, tapered deck and hidden warning emitters |
@@ -52,7 +52,7 @@ The supplied sheets contain several overlapping lineups with different names. Th
 | NOVA-4 | Detailed NEXUS utility-truck sheet: four-door cabin, open ribbed bed, cargo box, bed rails and reinforcement bars |
 | AEGIS-7 | VOLTERA / STRATUS SUV panels adapted to the existing rescue identity: high cabin, roof equipment and rescue warning circuits |
 
-`reference-coachwork.ts` generates the new curved exterior surfaces, actual wheel-well openings, separately framed glazing, recessed beveled intake housings, door seams, cambered wings, utility modules and suspension links. The wheels have revolved tire shoulders and tread channels, open metal spokes, separate brake rotors, calipers and hub fasteners. Police livery and lettering are geometry rather than screen-facing images. Opaque traffic glass and transparent cockpit / bus glass follow the existing rig behavior. These are stylized, reference-inspired reconstructions, not exact copies of every inconsistent concept illustration.
+`cobalt-coupe.ts` builds the NEBULA body, split-spoke wheels, engine bay and lamp assemblies for the player and all three traffic detail levels. `reference-coachwork.ts` generates the rest of the fleet’s curved exterior surfaces, actual wheel-well openings, separately framed glazing, recessed beveled intake housings, door seams, cambered wings, utility modules and suspension links. The wheels have revolved tire shoulders and tread channels, open metal spokes, separate brake rotors, calipers and hub fasteners. Police livery and lettering are geometry rather than screen-facing images. Opaque traffic glass and transparent cockpit / bus glass follow the existing rig behavior. These are stylized, reference-inspired reconstructions, not exact copies of every inconsistent concept illustration.
 
 The game uses the source prefabs directly, with shared geometry and merged material batches. It does not download GLBs at runtime. Reusable exports of those same prefabs are in [`public/models/cyber`](../public/models/cyber/manifest.json): fifteen full models, fifteen medium models, fifteen distant models, and `nebula-player.glb` including cockpit, mirrors, steering wheel and wipers. Each GLB retains material circuit roles, wheel pivots and the truck's trailer pivot. Native dimensions and conservative collision envelopes remain in `cyber-vehicles.ts` and in the export manifest. Full models remain under 35,000 vertices; distant models use approximately 1,600–2,400 triangles. No automatic quality reduction is introduced.
 

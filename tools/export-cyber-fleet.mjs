@@ -15,7 +15,7 @@ globalThis.FileReader=class {
 const compiled=await build({stdin:{contents:"export * from './src/drive/cyber-prefabs.ts';export * from './src/drive/cyber-vehicles.ts';",resolveDir:root,loader:'ts'},bundle:true,platform:'node',format:'esm',write:false});
 const {cyberPrefab,cyberPlayerPrefab,CYBER_MODEL_IDS,CYBER_VEHICLES}=await import('data:text/javascript;base64,'+Buffer.from(compiled.outputFiles[0].text).toString('base64'));
 const output=new URL('../public/models/cyber/',import.meta.url);await mkdir(output,{recursive:true});
-const manifest={version:2,frame:'metres, +Y up, -Z forward, road Y=0',source:'src/drive/reference-coachwork.ts',models:[]};
+const manifest={version:2,frame:'metres, +Y up, -Z forward, road Y=0',source:'src/drive/cyber-prefabs.ts',models:[]};
 const exporter=new GLTFExporter();
 async function deliver(id,lod,model){
   model.updateMatrixWorld(true);
