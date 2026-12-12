@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {worksPanel} from './district-signs';
 import { road, type Overpass } from './road';
 import type { UrbanBatch } from './world-geometry';
 import type { CityMaterials } from './world-materials';
@@ -109,12 +110,65 @@ export function foundryGantry(b:UrbanBatch,m:CityMaterials,p:Overpass,start:numb
       b.beam(m.amber,v(x,i%2?high:low,edge),v(x+bay,i%2?low:high,edge),.21,6);
     }
   }
+  for(const dx of [-4,0,4]){
+    b.box(m.trim,p.x+dx,base-.07,z,3,.14,1.1);
+    b.box(m.neutralLight,p.x+dx,base-.15,z,2.6,.06,.54);
+  }
+  for(const y of [top+.34,top+.87])b.box(m.steel,p.x,y,z,p.width,.08,.08);
+  for(let i=0;i<=6;i++)b.box(m.steel,left+i*bay,top+.42,z,.09,.94,.09);
+  for(const y of [base+1.1,base+1.7])b.beam(m.steel,v(left,y,z),v(left+p.width,y,z),.26,10);
+  for(const x of [left+.85,left+p.width-.85])for(let y=1.3;y<4;y+=.65)
+    b.beam(m.amber,v(x-.49,y,z+1.45),v(x+.49,y+.34,z+1.45),.11,4);
   // The same illuminated I-beam symbol as the two signs, silhouetted against black steel.
   // Mount it over the inboard bay so it stays in the driver's clear windshield area.
   const badgeX = left+bay, face = z+p.length/2+.08, mid = (base+top)/2;
   b.box(m.dark,badgeX,mid,face,4.2,p.thickness,.25);
   for (const y of [mid-.88,mid+.88]) b.box(m.foundryAmber,badgeX,y,face+.16,3.1,.56,.12);
   b.box(m.foundryAmber,badgeX,mid,face+.16,.86,1.22,.12);
+}
+
+/** Paired stacks and a hot transfer line over the service street. */
+export function meltShop(b:UrbanBatch,m:CityMaterials,x:number,z:number):void {
+  b.box(m.dark,x,11.8,z+6.21,10,4,.27);
+  b.panel(m.sign,x,11.8,z+6.37,9.6,3.84,0,worksPanel(0));
+  for(const side of [-1,1]){
+    const at=x+side*8,h=side<0?25:19;
+    b.cylinder(m.dark,at,16+h/2,z,1.63,h,12);
+    for(const y of [18,22,26,30,16+h-1]){
+      b.cylinder(m.steel,at,y,z,1.8,.58,12);
+      b.cylinder(m.foundryAmber,at,y+.47,z,1.69,.19,12);
+    }
+    b.cylinder(m.trim,at,16+h,z,1.97,.92,12);
+    for(const dx of [-.98,.98])b.cylinder(m.steel,at+dx,16+h/2,z+1.5,.13,h);
+    b.box(m.dark,at,16.55,z,6,1.1,8.3);
+    for(const y of [3,5.2,7.4])b.box(m.foundryAmber,x+side*7.05,y,z,.13,.11,11.9);
+    for(const dz of [-4,0,4])b.box(m.steel,x+side*6.88,4.35,z+dz,.28,8.7,.32);
+  }
+  for(const y of [17.7,18.6])b.beam(m.steel,v(x-8,y,z),v(x+8,y,z),.37,10);
+  for(let i=-6;i<=6;i+=3)b.box(m.amber,x+i,17.5,z,.23,3,1);
+}
+
+/** Road-aligned loading doors outside the driving envelope. */
+export function foundryFrontage(b:UrbanBatch,m:CityMaterials,s:number,start:number,side:number,merge:boolean):void {
+  const {x,tangentS:ts,tangentX:tx}=road.sampleDetour(s)!,z=start-s,angle=-Math.atan2(tx,ts);
+  const place=(material:THREE.Material,offset:number,y:number,end:number,w:number,h:number,d:number)=>
+    b.box(material,x+side*offset*ts-tx*end,y,z+side*offset*tx+ts*end,w,h,d,angle);
+  place(m.concrete,7.6,.42,0,2.6,.84,12);
+  place(m.dark,7.75,3.85,0,2.15,6.3,11.8);
+  for(const end of [-5.4,0,5.4]){
+    place(m.steel,6.6,3.6,end,.36,6.8,.35);
+    place(m.foundryAmber,6.39,1.45,end,.1,2.4,.18);
+  }
+  for(let i=0;i<9;i++)place(m.steel,6.63,1+i*.48,0,.12,.35,10.6);
+  for(const y of [7.44,8.16]){
+    const px=x+side*7.4*ts,pz=z+side*7.4*tx;
+    b.beam(m.steel,v(px-6*tx,y,pz+6*ts),v(px+6*tx,y,pz-6*ts),.34,8);
+    for(const end of [-5,5])place(m.amber,7.4,y,end,.78,.76,.34);
+  }
+  place(m.steel,6.6,6.88,0,2.4,.3,12);
+  place(m.neutralLight,5.85,6.7,0,.45,.09,8);
+  place(m.dark,7.55,5.25,6,3.2,1.58,.27);
+  b.panel(m.sign,x+side*7.55*ts-tx*6.17,5.25,z+side*7.55*tx+ts*6.17,3,1.2,angle,worksPanel(merge?2:1));
 }
 
 export function streetscape(b:UrbanBatch,m:CityMaterials,edge:number,side:number):void {

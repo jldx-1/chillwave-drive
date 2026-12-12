@@ -146,6 +146,9 @@ function buildExterior(id:CyberModel,lod:0|1|2,openCabin:boolean):THREE.Group {
   root.updateMatrixWorld(true);return root;
 }
 
+// Fit the three overlapping mirror crops into one rear panorama.
+export const REAR_ASPECT=5.8;
+
 /** Fully modeled cockpit for the playable NEBULA, using the same exterior prefab. */
 export function cyberPlayerPrefab():THREE.Group {
   const group=buildExterior('nebula',0,true),p=new Parts(CYBER_VEHICLES.nebula,group);
@@ -178,12 +181,13 @@ export function cyberPlayerPrefab():THREE.Group {
     for(const bolster of [-1,1])p.line('trim',[side*.36+bolster*.181,.561,.374],[side*.36+bolster*.161,.852,.431],.058,.09);
   }
   cushion.dispose();seatBack.dispose();headrest.dispose();
-  p.line('trim',[0,1.207,-.365],[0,1.116,-.454],.021,.025);
-  p.box('trim',0,1.11,-.439,.366,.122,.016);
+  p.line('trim',[-.105,1.211,-.28],[-.105,1.175,-.263],.016,.018);
+  const housing=new RoundedBoxGeometry(.254,.079,.018,2,.008);
+  p.shape('trim',housing,-.105,1.17,-.261);housing.dispose();
   p.finish();
-  const steering=new THREE.Group();steering.name='Steering';steering.position.set(-.335,.77,-.22);
+  const steering=new THREE.Group();steering.name='Steering';steering.position.set(-.335,.69,-.22);
   const wheel=new Parts(CYBER_VEHICLES.nebula,steering);
-  const rim=new THREE.TorusGeometry(.15,.016,8,48);
+  const rim=new THREE.TorusGeometry(.143,.015,8,48);
   wheel.shape('trim',rim,0,0,0);rim.dispose();
   const hub=new RoundedBoxGeometry(.12,.067,.042,2,.018);
   wheel.shape('carbon',hub,0,-.008,.015);hub.dispose();
@@ -193,9 +197,25 @@ export function cyberPlayerPrefab():THREE.Group {
   }
   wheel.line('metal',[0,-.027,0],[0,-.142,0],.024,.018);
   wheel.box('accent',0,-.005,.039,.034,.004,.003);
+  wheel.box('accent',0,.143,0,.01,.032,.032);
+  for(const side of [-1,1]){
+    wheel.box('metal',side*.106,.056,-.031,.025,.067,.01,0,0,-side*.26);
+    for(let i=0;i<8;i++){
+      const t=.35+i*.1;
+      wheel.box('metal',side*.138*Math.sin(t),.138*Math.cos(t),.014,.006,.002,.002,0,0,-side*t);
+    }
+  }
   wheel.finish();group.add(steering);
-  const mirrors=[['Mirror_Center',0,1.11,-.43,.35,.11],['Mirror_Left',-1.005,.925,-.493,.163,.072],['Mirror_Right',1.005,.925,-.493,.163,.072]]as const;
-  for(const [name,x,y,z,w,h]of mirrors){const g=name==='Mirror_Center'?new THREE.PlaneGeometry(w,h):new THREE.CircleGeometry(1,24).scale(w/2,h/2,1);g.translate(x,y,z);const m=new THREE.Mesh(g,material('metal',CYBER_VEHICLES.nebula));m.name=name;group.add(m);}
+  const mirrors=[['Mirror_Center',-.105,1.17,-.25,.238,.065],['Mirror_Left',-1.005,.925,-.493,.163,.072],['Mirror_Right',1.005,.925,-.493,.163,.072]]as const;
+  for(const [name,x,y,z,w,h] of mirrors){
+    const g=name==='Mirror_Center'?new THREE.PlaneGeometry(w,h):new THREE.CircleGeometry(1,24).scale(w/2,h/2,1);
+    g.translate(x,y,z);
+    // One rear panorama, reflected horizontally. Keep square pixels in all three crops.
+    const uv=g.getAttribute('uv'),span=name==='Mirror_Center'?.60:.36;
+    const center=name==='Mirror_Center'?.5:x<0?.82:.18;
+    for(let i=0;i<uv.count;i++)uv.setXY(i,center+(.5-uv.getX(i))*span,.49+(uv.getY(i)-.5)*span*REAR_ASPECT*h/w);
+    const m=new THREE.Mesh(g,material('metal',CYBER_VEHICLES.nebula));m.name=name;group.add(m);
+  }
   for(let i=0;i<2;i++) {
     const pivot=new THREE.Group();pivot.name=`Wiper_${i}`;pivot.position.set(i===0?-.55:.085,i===0?.818:.833,-.995);
     const arm=new THREE.BoxGeometry(.245,.009,.013).rotateZ(.16).rotateY(-.27).translate(.113,.02,.033);

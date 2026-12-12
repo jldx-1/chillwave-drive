@@ -88,33 +88,36 @@ export class UrbanBatch {
     const g = new THREE.IcosahedronGeometry(1, 1); g.scale(scale.x, scale.y, scale.z); g.rotateY(seed); g.translate(x, y, z); this.add(m, g);
   }
   /** A tangent-following surface with world-distance UVs. Coordinates are local scene XYZ. */
-  ribbon(m: THREE.Material, samples: { x: number; z: number; tx: number; tz: number; s: number; width: number }[], y: number, clipMinX = -Infinity): void {
+  ribbon(m: THREE.Material, samples: { x: number; z: number; tx: number; tz: number; s: number; width: number }[], y: number, clipMinX = -Infinity, crossSection = false): void {
     if (samples.length < 2) return;
-    const pos: number[] = [], uv: number[] = [], index: number[] = [];
+    const pos: number[] = [], uv: number[] = [], index: number[] = [], lateral:number[]=[];
     for (let i = 0; i < samples.length; i++) {
       const p = samples[i], nx = -p.tz, nz = p.tx;
-      for (const side of [-1, 1]) { const x=p.x+nx*p.width/2*side, z=p.z+nz*p.width/2*side; pos.push(x,y,z); uv.push(x/8,(p.s-nz*p.width/2*side)/8); }
+      for (const side of [-1, 1]) { const x=p.x+nx*p.width/2*side, z=p.z+nz*p.width/2*side; if(crossSection)lateral.push(side*p.width/2); pos.push(x,y,z); uv.push(x/8,(p.s-nz*p.width/2*side)/8); }
       if (i) { const a = (i - 1) * 2, b = i * 2; index.push(a, a + 1, b, b, a + 1, b + 1); }
     }
     // Clip the ramp against the highway edge: one paved layer at junctions, without coplanar overlaps.
     if (Number.isFinite(clipMinX)) {
-      const clipped: number[] = [], mapped: number[] = [];
-      type Vertex = { x:number; z:number; u:number; v:number };
+      const clipped: number[] = [], mapped: number[] = [], offsets:number[]=[];
+      type Vertex = { x:number; z:number; u:number; v:number; lateral:number };
       for (let i=0;i<index.length;i+=3) {
-        const triangle:Vertex[]=index.slice(i,i+3).map(k=>({x:pos[k*3],z:pos[k*3+2],u:uv[k*2],v:uv[k*2+1]}));
+        const triangle:Vertex[]=index.slice(i,i+3).map(k=>({x:pos[k*3],z:pos[k*3+2],u:uv[k*2],v:uv[k*2+1],lateral:lateral[k]??0}));
         const polygon:Vertex[]=[];
         for (let j=0;j<3;j++) {
           const a=triangle[j],b=triangle[(j+1)%3],inside=a.x>=clipMinX,next=b.x>=clipMinX;
           if(inside)polygon.push(a);
-          if(inside!==next){const t=(clipMinX-a.x)/(b.x-a.x);polygon.push({x:clipMinX,z:a.z+(b.z-a.z)*t,u:a.u+(b.u-a.u)*t,v:a.v+(b.v-a.v)*t});}
+          if(inside!==next){const t=(clipMinX-a.x)/(b.x-a.x);polygon.push({x:clipMinX,z:a.z+(b.z-a.z)*t,u:a.u+(b.u-a.u)*t,v:a.v+(b.v-a.v)*t,lateral:a.lateral+(b.lateral-a.lateral)*t});}
         }
-        for(let j=1;j<polygon.length-1;j++)for(const v of [polygon[0],polygon[j],polygon[j+1]]){clipped.push(v.x,y,v.z);mapped.push(v.u,v.v);}
+        for(let j=1;j<polygon.length-1;j++)for(const v of [polygon[0],polygon[j],polygon[j+1]]){clipped.push(v.x,y,v.z);mapped.push(v.u,v.v);if(crossSection)offsets.push(v.lateral);}
       }
+      if(crossSection)lateral.splice(0,lateral.length,...offsets);
       pos.splice(0,pos.length,...clipped);uv.splice(0,uv.length,...mapped);
       index.splice(0,index.length,...Array.from({length:pos.length/3},(_,i)=>i));
     }
     if (!pos.length) return;
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(index); g.computeVertexNormals(); this.add(m, g);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(index);
+    if(crossSection)g.setAttribute('roadSide',new THREE.Float32BufferAttribute(lateral,1));
+    g.computeVertexNormals(); this.add(m, g);
   }
   /** Millimetre-thin paint follows the pavement instead of casting shadows as raised cylinders. */
   paint(m: THREE.Material, from: THREE.Vector3, to: THREE.Vector3, width: number): void {

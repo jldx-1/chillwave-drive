@@ -4,7 +4,7 @@ import { catalogPlan } from './catalog-architecture';
 import { catalogEntryHeight,catalogFrontage } from './catalog-frontage';
 import { roadLamp } from './city-infrastructure';
 import type { Quality } from './config';
-import { sceneZ, road } from './road';
+import { sceneZ, road, districtPassagesAt, upcomingDistrict } from './road';
 interface Source { key:string;x:number;y:number;s:number;category:number;color:string;power:number }
 interface Slot {light:THREE.PointLight;category:number;owner?:Source;pending?:Source;fade:number}
 /** Six bounded real lights; fixed fixture geometry and static reflection spill fill the distance. */
@@ -28,6 +28,13 @@ export class CityLighting {
           const lamp=roadLamp(id*120+ds,side);
           this.sources.push({...lamp,key:`road:${id}:${side}:${ds}`,category:side<0?0:1,color:'#ffbd7b',power:340});
         }
+        const mid=id*120+60;
+        if(upcomingDistrict(mid).landmark==='foundry'){
+          for(const p of districtPassagesAt(mid)){
+            if(Math.floor(p.s/120)!==id)continue;
+            this.sources.push({key:'works:'+p.id,x:p.x,y:p.underside-.36,s:p.s,category:2,color:'#ff9f41',power:660});
+          }
+        }
         for(const ds of [46,94]) {
           const at=id*120+ds,p=road.sampleDetour(at);
           if(p?.phase==='service')for(const side of [-1,1])this.sources.push({key:`district:${id}:${side}:${ds}`,x:p.x+side*p.tangentS*5.7,y:6.63,s:at-side*p.tangentX*5.7,category:side<0?0:1,color:'#ffd6ac',power:260});
@@ -45,7 +52,7 @@ export class CityLighting {
       const slot=this.slots[i];let candidate:Source|undefined,nearest=Infinity;
       for(const source of this.sources) {
         if(source.category!==slot.category || this.slots.some(other=>other!==slot&&(other.owner?.key===source.key||other.pending?.key===source.key))) continue;
-        const distance=Math.hypot(source.s-s,source.x-x)+(source.category===2&&source.s<s?15:0);if(distance<nearest){nearest=distance;candidate=source;}
+        const distance=Math.hypot(source.s-s,source.x-x)+(source.key.startsWith('works:')?-20:source.category===2&&source.s<s?15:0);if(distance<nearest){nearest=distance;candidate=source;}
       }
       const oldDistance=slot.owner?Math.hypot(slot.owner.s-s,slot.owner.x-x):Infinity;
       if(!slot.owner && candidate) {slot.owner=candidate;slot.fade=0;}

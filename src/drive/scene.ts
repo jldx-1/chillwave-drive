@@ -25,7 +25,7 @@ import { CityMaterials } from './world-materials';
 import { CityBackdrop } from './skyline';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { sceneZ, originFor, road } from './road';
+import { sceneZ, originFor, road, upcomingDistrict } from './road';
 import { CarVisual } from './car';
 import { FleetDistant, fleetDiagnostics, fleetKind, preloadFleet,buildFleetCar,animateFleetRig,disposeFleetRig } from './fleet-asset';
 import { VehicleLighting } from './vehicle-lighting';
@@ -33,6 +33,8 @@ import { StableSunShadow, colorPassReflection } from './stable-lighting';
 import type { Agent } from './traffic';
 import type { Pose, Vehicle } from './vehicle';
 import type { Quality, View } from './config';
+import {REAR_ASPECT} from './cyber-prefabs';
+import {FoundryLight} from './foundry-light';
 import { RainField, rainSheltered } from './weather';
 import { RainSplashes } from './rain-splashes';
 import { medianGate } from './median';
@@ -40,7 +42,7 @@ import { PowerUpVisuals } from './powerup-visuals';
 import type { PowerUp } from './powerups';
 import { AerialTraffic } from './aerial-traffic';
 import { CityLighting } from './city-lighting';
-import { wetSurfaceGLSL } from './wet-surface';
+import { glazeGeometry, roadWater, wetSurfaceGLSL } from './wet-surface';
 import { neonRoad } from './night-road';
 import { qualityPixelRatio } from './performance';
 const mat = (color: string, roughness = .7, metalness = .1) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
@@ -51,7 +53,7 @@ export class DriveScene {
   readonly renderer: THREE.WebGLRenderer;
   readonly player = new CarVisual(CYBER_VEHICLES.nebula.colors[0], true);
   readonly rearTarget = new THREE.WebGLRenderTarget(512, 192);
-  readonly rearCamera = new THREE.PerspectiveCamera(65, 512 / 192, .1, 180);
+  readonly rearCamera = new THREE.PerspectiveCamera(32, REAR_ASPECT, .1, 180);
   readonly rain: THREE.LineSegments;
   readonly headlights = new THREE.Group();
   origin = 0;
@@ -70,12 +72,14 @@ export class DriveScene {
   private fleetReady = false;
   private fleetFailed = false;
   private rainField = new RainField();
+  private foundry=new FoundryLight();
   private rainSplashes = new RainSplashes();
   private sprayArray = new Float32Array(2400 * 3);
   private spraySeeds=new Map<number,Float64Array>();
   private spray: THREE.Points;
   private seed = 'SUNSET';
   private reflector: Reflector;
+  private glazes=[0,1,2].map(glazeGeometry);
   private quality: Quality = 'high';
   private mirrorFrames = 0;
   private mirrorDirection = new THREE.Vector3(); private mirrorFocus = new THREE.Vector3();
@@ -107,6 +111,7 @@ export class DriveScene {
     this.scene.onBeforeRender=(_renderer,_scene,camera)=>{
       const shadows=this.renderer.shadowMap.autoUpdate&&this.sunLighting.light.castShadow;
       if(shadows)this.sunLighting.light.shadow.updateMatrices(this.sunLighting.light);
+      this.proceduralCity.prepareView(camera);
       ViewBatch.prepare(this.renderer,this.scene,camera,shadows?this.sunLighting.light.shadow.camera:undefined);
       if(this.quality!=='low'&&this.quality!=='potato')this.passMaterials.apply(this.scene,camera);
     };
@@ -130,7 +135,8 @@ export class DriveScene {
     }).catch(() => {});
     this.scene.add(this.atmosphere.sky);
     // Both ends stay beyond the fog fade, including before/after a kilometre origin shift.
-    this.reflector = new Reflector(new THREE.PlaneGeometry(33, 6000), { color: 0x423d72, textureWidth: 1024, textureHeight: 1024, clipBias: .003 });
+    this.reflector = new Reflector(this.glazes[0], { color: 0x423d72, textureWidth: 1024, textureHeight: 1024, clipBias: .003 });
+    this.reflector.frustumCulled=false;
     this.reflector.camera.userData.viewBatchSlot=2;
     this.reflector.userData.colorOnly=true;
     colorPassReflection(this.reflector);
@@ -141,25 +147,31 @@ export class DriveScene {
     // A millimetre gap cannot separate road/glaze depth at grazing angles. Bias the decal consistently.
     wet.polygonOffset=true;wet.polygonOffsetFactor=-1;wet.polygonOffsetUnits=-2;
     Object.assign(wet.uniforms, { patrolPositions: { value: this.trafficLighting.positions }, patrolColors: { value: this.trafficLighting.colors }, roadNormal: { value: this.surfaces.normal }, roadRough: { value: this.surfaces.rough }, roadOrigin: { value: 0 }, headPose: { value: new THREE.Vector3() }, headDirection: { value: new THREE.Vector2(0,-1) }, headOn:{ value:1 } });
-    wet.vertexShader = wet.vertexShader.replace('varying vec4 vUv;', 'varying vec4 vUv; varying vec3 wetWorld;').replace('vUv = textureMatrix', 'wetWorld = (modelMatrix * vec4(position,1.)).xyz; vUv = textureMatrix');
+    wet.uniforms.exitOffset={value:0};
+    wet.vertexShader = 'attribute float roadSide; varying float crossRoad; varying vec3 wetWorld; uniform float exitOffset;\n'
+      +wet.vertexShader.replaceAll('vec4( position, 1.0 )','point').replace('vUv = textureMatrix',`
+        vec4 point=vec4(position,1.);
+        if(position.x>0. && abs(roadSide)<5.)point.y+=exitOffset;
+        crossRoad=roadSide;
+        wetWorld=(modelMatrix*point).xyz;
+        vUv = textureMatrix`);
     wet.fragmentShader = wet.fragmentShader.replace('varying vec4 vUv;', 'varying vec4 vUv; varying vec3 wetWorld; uniform sampler2D roadNormal; uniform sampler2D roadRough; uniform float roadOrigin; uniform vec3 headPose; uniform vec2 headDirection; uniform float headOn; uniform vec3 patrolPositions[4]; uniform vec3 patrolColors[4];');
-    wet.fragmentShader = wet.fragmentShader.replace('void main() {', wetSurfaceGLSL+'\nvoid main() {');
+    wet.fragmentShader = wet.fragmentShader.replace('void main() {', wetSurfaceGLSL+'\nvarying float crossRoad;\nvoid main() {');
     wet.fragmentShader = wet.fragmentShader.replace('vec4 base = texture2DProj( tDiffuse, vUv );', `
       vec2 surfaceUV = vec2(wetWorld.x, roadOrigin-wetWorld.z)/8.;
       vec3 normalDetail = texture2D(roadNormal,surfaceUV).rgb*2.-1.;
-      vec3 wetState=roadWetState(surfaceUV*8.);
+      vec3 wetState=roadWetState(surfaceUV*8.,crossRoad);
       float rough=mix(wetState.z,texture2D(roadRough,surfaceUV).r,.22);
       float ripple=wetNoise(surfaceUV*vec2(1.9,.9));
       vec2 uv=vUv.xy/vUv.w+normalDetail.xy*mix(.003,.0006,wetState.y)+vec2(ripple-.5,0.)*.0015;
       // Off-screen reflection samples fade into asphalt instead of stretching the texture's edge.
       vec2 reflectionEdge = smoothstep(vec2(0.),vec2(.025),uv) * (1.-smoothstep(vec2(.975),vec2(1.),uv));
       float reflectionCoverage = reflectionEdge.x * reflectionEdge.y * step(.0001,vUv.w);
-      float blur=mix(.001,.007,rough);
-      vec4 base = texture2D(tDiffuse,uv)*.4;
-      base += texture2D(tDiffuse,uv+vec2(blur,0.))*.15;
-      base += texture2D(tDiffuse,uv-vec2(blur,0.))*.15;
-      base += texture2D(tDiffuse,uv+vec2(0.,blur*.55))*.15;
-      base += texture2D(tDiffuse,uv-vec2(0.,blur*.55))*.15;
+      // Filter the existing mip chain along the reflection footprint.
+      float blur=rough*.005;
+      vec2 tap=vec2(blur,blur*.30);
+      vec4 base=texture2D(tDiffuse,uv,rough*2.)*.50;
+      base+=(texture2D(tDiffuse,uv+tap,rough*2.)+texture2D(tDiffuse,uv-tap,rough*2.))*.25;
       float fresnel = pow(1.-abs(normalize(cameraPosition-wetWorld).y),4.);
       vec3 wetColor = base.rgb;
       vec2 headDelta=wetWorld.xz-headPose.xz;float ahead=dot(headDelta,headDirection);
@@ -171,9 +183,10 @@ export class DriveScene {
         wetColor+=patrolColors[i]*exp(-radius*.23)*(.20+fresnel*.45);
       }
       // A reflection glaze blends over lit asphalt. It neither replaces the texture nor exposes a hard rectangle.
-      float edgeFade=1.-smoothstep(14.5,16.5,abs(wetWorld.x));
+      float edgeFade=wetWorld.x>16.5 ? smoothstep(16.5,18.,wetWorld.x)*(1.-smoothstep(4.,4.8,abs(crossRoad)))
+                                       : 1.-smoothstep(14.5,16.5,abs(wetWorld.x));
       float distanceFade=exp(-pow(length(cameraPosition-wetWorld)*.0027,2.));
-      float wetAlpha=edgeFade*distanceFade*reflectionCoverage*(.035+fresnel*.24+wetState.y*.32)*wetState.x*(1.-rough*.35);
+      float wetAlpha=edgeFade*distanceFade*reflectionCoverage*(.035+fresnel*.20+wetState.y*.37)*wetState.x*(1.-rough*.35);
 
     `).replace('vec4( blendOverlay( base.rgb, color ), 1.0 )', 'vec4(wetColor,wetAlpha)');
     this.reflector.rotation.x = -Math.PI / 2; this.reflector.position.set(0, .001, -650); this.scene.add(this.reflector);
@@ -210,21 +223,24 @@ export class DriveScene {
     rg.setAttribute('rainOpacity', new THREE.BufferAttribute(this.rainField.opacity, 1).setUsage(THREE.DynamicDrawUsage));
     this.rain = new THREE.LineSegments(rg, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, fog: true,
-      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog]),
-      vertexShader: `attribute float rainOpacity;varying float opacity;
+      uniforms: {...THREE.UniformsUtils.merge([THREE.UniformsLib.fog]),lamp:{value:this.foundry.fixture}},
+      vertexShader: `attribute float rainOpacity;varying float opacity,heat;uniform vec4 lamp;
         #include <fog_pars_vertex>
-        void main(){opacity=rainOpacity;vec4 mvPosition=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mvPosition;
+        void main(){
+          vec3 delta=(modelMatrix*vec4(position,1.)).xyz-lamp.xyz;
+          heat=lamp.w*(1.-smoothstep(4.,12.,length(delta)));
+          opacity=rainOpacity;vec4 mvPosition=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mvPosition;
         #include <fog_vertex>
         }`,
-      fragmentShader: `varying float opacity;
+      fragmentShader: `varying float opacity,heat;
         #include <fog_pars_fragment>
-        void main(){gl_FragColor=vec4(.65,.74,.82,opacity);
+        void main(){gl_FragColor=vec4(mix(vec3(.65,.74,.82),vec3(1.6,.74,.21),heat),opacity);
         #include <fog_fragment>
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         }`,
     }));
-    this.rain.frustumCulled = false; this.rain.userData.colorOnly=true; this.scene.add(this.rain, this.rainSplashes.mesh);
+    this.rain.frustumCulled = false; this.rain.userData.colorOnly=true; this.scene.add(this.rain, this.rainSplashes.mesh,this.foundry.air);
     const sprayGeometry = new THREE.BufferGeometry(); sprayGeometry.setAttribute('position', new THREE.BufferAttribute(this.sprayArray, 3).setUsage(THREE.DynamicDrawUsage));
     const sprite = document.createElement('canvas'); sprite.width = sprite.height = 32;
     const sc = sprite.getContext('2d')!, gradient = sc.createRadialGradient(16, 16, 0, 16, 16, 16);
@@ -297,8 +313,14 @@ export class DriveScene {
     const reflection = this.reflector.visible, shadows = this.renderer.shadowMap.autoUpdate;
     try {
       this.reflector.visible = false; this.renderer.shadowMap.autoUpdate = false; this.renderer.setRenderTarget(target);
+      // Exercise the actual instanced shader on the small target. Some drivers
+      // defer pipeline creation until the first draw, even after compileAsync.
+      this.foundry.air.visible=true;
+      this.foundry.fixture.y=7;
       this.crash.warmup(() => this.renderer.render(this.scene, camera));
     } finally {
+      this.foundry.air.visible=false;
+      this.foundry.fixture.set(0,0,0,0);
       this.renderer.setRenderTarget(previous); this.reflector.visible = reflection; this.renderer.shadowMap.autoUpdate = shadows; target.dispose();
     }
     this.effectsReady = true;
@@ -325,6 +347,10 @@ export class DriveScene {
     const previousOrigin=this.origin; this.origin = originFor(s);
     this.viewCameras.rebase(this.origin-previousOrigin);
     this.reflector.position.z=sceneZ(s,this.origin)-650;
+    // Switch profiles halfway through the gap between neighbouring detours.
+    const route=upcomingDistrict(s-(road.exitAt+road.detourLength/2-road.interval/2));
+    this.reflector.geometry=this.glazes[(route.id%3+3)%3];
+    (this.reflector.material as THREE.ShaderMaterial).uniforms.exitOffset.value=route.exit-s-650;
     const current = Math.floor(s / 120);
     if (current === this.streamedChunk && this.origin === this.streamedOrigin) return;
     this.streamedChunk = current; this.streamedOrigin = this.origin;
@@ -385,9 +411,10 @@ export class DriveScene {
       else (child as THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>).material.color.set(
         gate.lift < .99 ? '#ff5668' : gate.warning ? '#ffc25f' : '#62f7cc');
     }
+    this.foundry.update(pose.s,this.origin,time,reduced,this.quality!=='potato');
     this.player.group.position.set(pose.x, pose.height??0, sceneZ(pose.s, this.origin)); this.player.group.rotation.y = -pose.yaw;
     this.player.group.visible = !vehicle.exploded;
-    if (!vehicle.exploded) { this.player.updatePlayer(vehicle,view==='cockpit'); this.player.animate(dt, time, vehicle.speed, -vehicle.steering, braking, reduced, rainSheltered(vehicle.x, vehicle.s)); }
+    if (!vehicle.exploded) { this.player.updatePlayer(vehicle,view==='cockpit',this.foundry.fixture); this.player.animate(dt, time, vehicle.speed, -vehicle.steering, braking, reduced, rainSheltered(vehicle.x, vehicle.s)); }
     this.carRim.position.copy(this.player.group.position);
     this.headlights.position.copy(this.player.group.position); this.headlights.rotation.y = -pose.yaw;
     for(const child of this.headlights.children){
@@ -439,7 +466,8 @@ export class DriveScene {
     const emitSpray = (x: number, s: number, speed: number, yaw: number, direction: number, id: number,width=2,length=4.55) => {
       if (this.quality==='potato' || speed < 9 || Math.abs(s - vehicle.s) > 100 || reduced) return;
       const sin = Math.sin(yaw), cos = Math.cos(yaw), strength = Math.min(1, (speed - 9) / 30);
-      const disturbance=id===-1?1+Math.min(.5,Math.abs(vehicle.steering)*.8+(braking?.2:0)):1;
+      const depth=(.56+.44*roadWater(x,s))*(rainSheltered(x,s)?.42:1);
+      const disturbance=depth*(id===-1?1+Math.min(.5,Math.abs(vehicle.steering)*.8+(braking?.2:0)):1);
       const count=Math.ceil((this.quality==='low'?12:this.quality==='medium'?24:48)*strength*disturbance);
       let seeds=this.spraySeeds.get(id);
       if(!seeds){seeds=new Float64Array(72);for(let i=0;i<seeds.length;i++){const seed=Math.sin(i*127.1+id*31)*43758.5453;seeds[i]=seed-Math.floor(seed);}this.spraySeeds.set(id,seeds);}
@@ -449,7 +477,7 @@ export class DriveScene {
         const age = ((time * 2 + random) % 1) * .42, side = i % 2 ? 1 : -1;
         const across = side * (width/2-.18 + age * (.3 + random * .8)*disturbance);
         const behind = direction * (length*.3 + speed * age * age * .7);
-        const height = Math.max(.025, .08 + (1.3 + strength * .8) * age - 4.9 * age * age);
+        const height = Math.max(.025, .08 + (1.3 + strength * .8) * depth * age - 4.9 * age * age);
         const index=sprayCount++*3;
         this.sprayArray[index]=x+across*cos-behind*sin;this.sprayArray[index+1]=height;
         this.sprayArray[index+2]=worldZ+across*sin+behind*cos;
@@ -577,9 +605,17 @@ export class DriveScene {
       const materials=Array.isArray(object.material)?object.material:[object.material];
       if(materials.some(m=>m.visible&&(!m.transparent||m.opacity>.8)))opaque.push(object);
     });
-    const ray=new THREE.Raycaster();ray.near=.02;ray.far=12;
+    // QA probes must see the building itself. Oncoming vehicles can cross
+    // a window during the sample sequence, especially from the lower driver eye.
+    for(const car of this.cars.values())car.group.traverseVisible(object=>{
+      if(!(object instanceof THREE.Mesh))return;
+      const materials=Array.isArray(object.material)?object.material:[object.material];
+      if(materials.some(m=>m.visible&&!m.transparent))opaque.push(object);
+    });
+    const ray=new THREE.Raycaster(),point=new THREE.Vector3();ray.near=.02;
     return this.proceduralCity.windowProbes(camera).filter(pane=>[0,4,12,20,24].every(index=>{
       const p=pane.points[index];ray.setFromCamera(new THREE.Vector2(p[0],p[1]),camera);
+      ray.far=point.fromArray(p).unproject(camera).distanceTo(camera.position);
       return ray.intersectObjects(opaque,false).length===0;
     }));
   }

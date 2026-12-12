@@ -7,7 +7,7 @@
  * x along the facade, y up, z out of the wall.
  */
 import {
-  BoxGeometry, BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry, Euler, Group, Matrix4, Mesh, MeshBasicMaterial,
+  Box3, BoxGeometry, BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry, Euler, Group, Matrix4, Mesh, MeshBasicMaterial,
   Object3D, Quaternion, SphereGeometry, TubeGeometry, Vector3,
 } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -71,6 +71,7 @@ const _e = new Euler();
 const _p = new Vector3();
 const _s = new Vector3();
 const UP = new Vector3(0, 1, 0);
+const identity = new Matrix4();
 
 export interface MaterialSource {
   get(key: string): import("three").Material;
@@ -79,6 +80,7 @@ export interface MaterialSource {
 export class Builder {
   /** Separate subpixel fixtures from massing for the driving scene's additive distance detail. */
   separateDetail = false;
+  readonly solids:Box3[]=[];
   readonly parts = new Map<string, BufferGeometry[]>();
   readonly extras: Object3D[] = [];
   readonly lights: LightSpec[] = [];
@@ -183,6 +185,11 @@ export class Builder {
   box(key: string, x: number, y: number, z: number, sx: number, sy: number, sz: number, ry = 0): void {
     if (sx <= 0 || sy <= 0 || sz <= 0) return;
     _q.setFromAxisAngle(UP, ry);
+    // Only solid, unrotated concrete cores can safely hide a neighbouring plot.
+    if(this.separateDetail && (key==='concreteDark'||key==='concrete') && !ry &&
+      Math.min(sx,sy,sz)>3 && this.top.equals(identity)){
+      this.solids.push(new Box3().setFromCenterAndSize(_p.set(x,y,z),_s.set(sx,sy,sz)).expandByScalar(-.02));
+    }
     this.addUnit(key, unitBox, new Matrix4().compose(_p.set(x, y, z), _q, _s.set(sx, sy, sz)));
   }
 

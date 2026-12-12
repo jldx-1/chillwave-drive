@@ -1,6 +1,8 @@
 import {test, expect, type Page} from '@playwright/test';
 import {roadSignForChunk} from '../../src/drive/environment-collisions';
-import {districtPassagesAt} from '../../src/drive/road';
+import {steeringLimit} from '../../src/drive/vehicle';
+import {TUNE} from '../../src/drive/config';
+import {road,districtPassagesAt} from '../../src/drive/road';
 import {projectedSamples} from '../helpers/png-luminance';
 import {waitForDrive} from './helpers';
 
@@ -111,8 +113,8 @@ for(const route of routes) {
       const canvas=document.querySelector<HTMLCanvasElement>('#world')!;
       frames.sort((a,b)=>a-b);
       return {view:state.view,state:state.state,startS,endS:state.s,samples:frames.length,
-        size:[canvas.width,canvas.height],quality:state.graphics.quality,
-        fps:1000*frames.length/elapsed,p50:frames[Math.floor(frames.length*.5)],p95:frames[Math.floor(frames.length*.95)],
+        size:[canvas.width,canvas.height],quality:state.graphics.quality,draws:state.drawCalls,triangles:state.renderTriangles,
+        fps:1000*frames.length/elapsed,p50:frames[Math.floor(frames.length*.5)],p95:frames[Math.floor(frames.length*.95)],p99:frames[Math.floor(frames.length*.99)],
         over25:frames.filter(ms=>ms>25).length,worst:frames[frames.length-1],stalls,timing:state.performance};
     },{exit,finalOffset});
     await page.keyboard.up('w');
@@ -128,3 +130,54 @@ for(const route of routes) {
     }
   });
 }
+
+// Feed the ordinary touch steering pad using the road graph. QA only advances
+// fixed physics time, so turns, contacts, traffic and rebasing all stay live.
+test('Foundry Block Run through the works and back to the highway',async({page},info)=>{
+  test.setTimeout(180000);
+  await page.setViewportSize({width:2560,height:1440});
+  await page.addInitScript(()=>localStorage.setItem('chillwave-drive:settings:v1',JSON.stringify({quality:'ultra',density:'normal',musicEnabled:false})));
+  const errors:string[]=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('console',m=>{if(m.type()==='error' && m.text().includes('WebGL'))errors.push(m.text());});
+  await page.clock.install();await page.clock.pauseAt(new Date());
+  await page.goto('/?qa&seed=FOUNDRY0');await waitForDrive(page);await approach(page,routes[1]);
+  const path=Array.from({length:901},(_,i)=>road.sampleDetour(2600+i)!);
+  const limits=Array.from({length:101},(_,i)=>steeringLimit(i));
+  for(const [name,distance] of [['turn-in',2712],['under-gantry',2760],['melt-shop',3012],['transfer',3050],['return',3260],['rejoin',3512]] as const){
+    const state=await page.evaluate(({distance,path,limits,base})=>{
+      const pad=document.querySelector<HTMLElement>('[data-steering-pad]')!;
+      const {left,width}=pad.getBoundingClientRect();
+      const set=(code:string,active:boolean)=>window.dispatchEvent(new KeyboardEvent(active?'keydown':'keyup',{code}));
+      let p=window.__drive.inspect();
+      pad.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:37}));
+      for(let i=0;i<600 && p.state==='playing' && p.s<distance;i++){
+        const ahead=14+Math.max(0,p.speed)*.45;
+        const target=path[Math.round(p.s+ahead-2600)]?.x??(p.s<2410?p.x:14);
+        const angle=Math.atan2(target-p.x,ahead)-p.yaw;
+        const steer=Math.atan2(2*base*Math.sin(angle),ahead)/limits[Math.round(Math.abs(p.speed))];
+        const clientX=left+width/2+Math.max(1,width/4)*(.12*Math.sign(steer)+.88*steer);
+        pad.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerId:37,clientX}));
+        const k=Math.round(p.s-2600);
+        const speed=p.s<2380?45:Math.min(path[k]?.speedLimit??22,path[k+24]?.speedLimit??22);
+        set('KeyW',p.speed<speed);set('KeyS',p.speed>speed+1);
+        window.__drive.advance(Math.min(.125,Math.max(1/60,(distance-p.s)/Math.max(p.speed,1))));
+        p=window.__drive.inspect();
+      }
+      set('KeyW',false);set('KeyS',false);
+      pad.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:37}));
+      return {s:p.s,x:p.x,state:p.state,damage:p.damage,quality:p.graphics.quality};
+    },{distance,path,limits,base:TUNE.wheelbase});
+    console.log('FOUNDRY_STREET',name,state);
+    expect(state.state).toBe('playing');expect(state.quality).toBe('ultra');
+    expect(state.s).toBeCloseTo(distance,-1);
+    expect(Math.abs(state.x-(road.branchCenter(state.s)??14))).toBeLessThan(4.8);
+    for(const view of ['chase','cockpit'] as const){
+      if((await page.evaluate(()=>window.__drive.inspect().view))!==view)await page.keyboard.press('c');
+      await page.clock.runFor(34);
+      expect(await page.evaluate(()=>window.__drive.inspect().view)).toBe(view);
+      await page.screenshot({path:info.outputPath(name+'-'+view+'.png')});
+    }
+  }
+  expect(errors).toEqual([]);
+});

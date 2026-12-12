@@ -53,6 +53,21 @@ export class RainGlass {
         shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           normal=normalize(normal-(glassRight*waterSlope.x+glassUp*waterSlope.y)*.65);
           roughnessFactor=mix(roughnessFactor,.025,waterHeight);
+          // From inside, a thin sheet reflects the cabin and transmits the lit
+          // world behind it. Avoid evaluating the exterior paint/light stack a
+          // second time over the windshield. Keep the per-drop surface normal.
+          if(!gl_FrontFacing && dot(vViewPosition,vViewPosition)<5.29){
+            vec3 V=normalize(vViewPosition);
+            float f=.043+.957*pow(1.-clamp(dot(normal,V),0.,1.),5.);
+            vec3 reflected=vec3(0.);
+            #ifdef USE_ENVMAP
+              reflected=getIBLRadiance(V,normal,roughnessFactor);
+            #endif
+            gl_FragColor=vec4(diffuseColor.rgb*.038+reflected*f+totalEmissiveRadiance,diffuseColor.a);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+            return;
+          }
         `);
       };
       material.needsUpdate = true;

@@ -1,3 +1,4 @@
+import { CITY_MIST_END } from './atmosphere';
 import { ViewBatch } from './view-batch';
 import type { Quality } from './config';
 import { CityMaterialBatches } from './city-material-batches';
@@ -11,6 +12,28 @@ import { MaterialLib, shared } from './procedural-buildings/materials';
 import { NEON_CHARS } from './procedural-buildings/neonfont';
 import type { Params } from './procedural-buildings/types';
 import type { CityChunkSpec, CityParcel } from './world-layout';
+
+/** The two projected edge intervals of an opaque face must contain the
+ * entire target, including its roof. Never reject a partially visible plot. */
+export function behindSolid(eye:THREE.Vector3,target:THREE.Box3,solid:THREE.Box3):boolean {
+  const a=solid.min,b=solid.max,t=target.min,u=target.max;
+  const dx=eye.x<a.x?a.x-eye.x:eye.x>b.x?b.x-eye.x:0;
+  const dz=eye.z<a.z?a.z-eye.z:eye.z>b.z?b.z-eye.z:0;
+  if(!dx&&!dz)return false;
+  const alongX=Math.abs(dx)>Math.abs(dz),depth=alongX?dx:dz;
+  const origin=alongX?eye.x:eye.z;
+  const near=((alongX?t.x:t.z)-origin)/depth,far=((alongX?u.x:u.z)-origin)/depth;
+  if(near<=1||far<=1)return false;
+  const lateral=alongX?eye.z:eye.x;
+  const left=(alongX?a.z:a.x)-lateral,right=(alongX?b.z:b.x)-lateral;
+  if((alongX?t.z:t.x)-lateral<=Math.max(left*near,left*far) ||
+     (alongX?u.z:u.x)-lateral>=Math.min(right*near,right*far))return false;
+  // On the outer side of both road ribbons there is no reflecting surface
+  // behind the wall. A ray from below road level must cross y=0 first.
+  const outside=alongX && (a.x>185||b.x< -16.5) && a.y<=.021;
+  const low=outside?-Infinity:a.y-eye.y,high=b.y-eye.y;
+  return t.y-eye.y>Math.max(low*near,low*far)&&u.y-eye.y<Math.min(high*near,high*far);
+}
 
 export const PROCEDURAL_FAMILIES = ['hive', 'arcology', 'capsule'] as const;
 export type ProceduralFamily = typeof PROCEDURAL_FAMILIES[number];
@@ -56,7 +79,7 @@ function instanceShader(material: THREE.Material): void {
     #endif
   `);
 }
-interface Template { family: ProceduralFamily; bounds: THREE.Box3; meshes: ViewBatch[]; detail: ViewBatch[]; windows: {seed:number;points:THREE.Vector3[]}[]; }
+interface Template { solids:THREE.Box3[]; family: ProceduralFamily; bounds: THREE.Box3; meshes: ViewBatch[]; detail: ViewBatch[]; windows: {seed:number;points:THREE.Vector3[]}[]; }
 
 /** Shadow depth needs positions only for opaque static trim. Join its material
  * boundaries within a template, keeping the exact triangles and cull side. */
@@ -89,7 +112,11 @@ export class ProceduralCity {
   private materials = new MaterialLib();
   private active = 0;
   private detailDistance = 180;
-  private entries: { parcel: CityParcel; template: Template; matrix: THREE.Matrix4; bounds: THREE.Box3; near: boolean }[] = [];
+  private solids:THREE.Box3[]=[];
+  private blockers:THREE.Box3[]=[];
+  private eye=new THREE.Vector3();
+  private inverse=new THREE.Matrix4();
+  private entries: { parcel: CityParcel; template: Template; matrix: THREE.Matrix4; bounds: THREE.Box3; plot:number; detail:number; near: boolean }[] = [];
   private chunks: CityChunkSpec[] = [];
   private detailBuildings = 0;
   private uploads = 0;
@@ -148,6 +175,7 @@ export class ProceduralCity {
         mesh.activeCount = 0; mesh.name = `procedural-${family}-${variant}`;
         mesh.castShadow = !isDetail && material instanceof THREE.MeshStandardMaterial;
         mesh.userData.cityDetail = isDetail;
+        mesh.optimizePlotFaces();
         mesh.receiveShadow = true;
         this.group.add(mesh); (isDetail ? detail : meshes).push(mesh);
       }
@@ -156,24 +184,26 @@ export class ProceduralCity {
       originals.forEach(g => g.dispose());
       const casters=shadowBatches(meshes);
       this.group.add(...casters);meshes.push(...casters);
-      this.templates.push({ family, bounds, meshes, detail, windows });
+      this.templates.push({ solids:b.solids, family, bounds, meshes, detail, windows });
     }
   }
   update(chunks: CityChunkSpec[], origin: number, focusS = 0, focusX = 0): void {
     this.group.position.z = origin;
     if (chunks.length === this.chunks.length && chunks.every((c,i) => c === this.chunks[i])) return;
     const previousNear = new Map(this.entries.map(e => [e.parcel.id,e.near]));
-    this.chunks = chunks.slice(); this.entries = [];
+    this.chunks = chunks.slice(); this.entries = [];this.solids=[];
     this.prepare(); this.active = 0; this.counts = { hive: 0, arcology: 0, capsule: 0 };
     this.templates.forEach(t => t.meshes.forEach(m => { m.activeCount = 0; }));
     for (const chunk of chunks) for (const p of chunk.parcels) {
       const family = proceduralFamily(p), variant = (p.seed >>> 4) % 2;
       const template = this.templates[PROCEDURAL_FAMILIES.indexOf(family) * 2 + variant];
       const matrix = fitProceduralBuilding(p, template.bounds, 0);
+      for(const solid of template.solids)this.solids.push(solid.clone().applyMatrix4(matrix));
+      const plot=template.meshes[0].activeCount;
       for (const mesh of template.meshes) {
         mesh.place(matrix);
       }
-      this.entries.push({parcel:p,template,matrix,bounds:template.bounds.clone().applyMatrix4(matrix),near:previousNear.get(p.id) ?? false});
+      this.entries.push({parcel:p,plot,detail:0,template,matrix,bounds:template.bounds.clone().applyMatrix4(matrix),near:previousNear.get(p.id) ?? false});
       this.active++; this.counts[family]++;
     }
     this.templates.forEach(t => t.meshes.forEach(m => { m.computeBoundingSphere(); }));
@@ -196,10 +226,42 @@ export class ProceduralCity {
     this.templates.forEach(t => t.detail.forEach(m => {m.activeCount = 0;}));
     for (const entry of this.entries) if (entry.near) {
       this.detailBuildings++;
+      entry.detail=entry.template.detail[0]?.activeCount??0;
       for (const mesh of entry.template.detail) mesh.place(entry.matrix);
     }
     this.templates.forEach(t => t.detail.forEach(m => {m.computeBoundingSphere();}));
     this.uploads++;
+  }
+  /** Reuse a conservative whole-plot visibility test across all its material batches.
+   * The reflected eye is below the road, so low rays can pass under a foundation. */
+  prepareView(camera:THREE.Camera):void {
+    const eye=this.eye.setFromMatrixPosition(camera.matrixWorld)
+      .applyMatrix4(this.inverse.copy(this.group.matrixWorld).invert());
+    const slot=camera.userData.viewBatchSlot;
+    this.viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(this.group.matrixWorld);
+    this.viewFrustum.setFromProjectionMatrix(this.viewProjection);
+    // Nearby solids cover the most screen area. Test each only once against
+    // the frustum, then reuse the small candidate set for every plot.
+    this.blockers.length=0;
+    for(const solid of this.solids){
+      if(solid.distanceToPoint(eye)<210 && this.viewFrustum.intersectsBox(solid))
+        this.blockers.push(solid);
+    }
+    for(const e of this.entries){
+      let hidden=!this.viewFrustum.intersectsBox(e.bounds);
+      const distance=e.bounds.distanceToPoint(eye);
+      if(distance>CITY_MIST_END)hidden=true;
+      if(!hidden && distance>30){
+        for(const solid of this.blockers){
+          if(behindSolid(eye,e.bounds,solid)){hidden=true;break;}
+        }
+      }
+      // At mirror resolution the small ducts and railings fall below one pixel.
+      // Keep the full massing, glazing, signs and emissive strips in every view.
+      const tiny=slot===3?distance>60:slot===2&&distance>180;
+      for(const mesh of e.template.meshes)mesh.hiddenPlots[e.plot]=+hidden;
+      if(e.near)for(const mesh of e.template.detail)mesh.hiddenPlots[e.detail]=+(hidden||tiny);
+    }
   }
   inspectCamera(camera: THREE.Camera): void {
     this.lastCamera=camera;
@@ -240,7 +302,7 @@ export class ProceduralCity {
         const points:number[][]=[];
         for(let y=0;y<5;y++)for(let x=0;x<5;x++) {
           const p=a.clone().addScaledVector(b.clone().sub(a),.2+x*.15).addScaledVector(c.clone().sub(a),.2+y*.15).project(camera);
-          points.push([p.x,p.y]);
+          points.push([p.x,p.y,p.z]);
         }
         result.push({id:entry.parcel.id+':'+paneIndex,area,points});
       }

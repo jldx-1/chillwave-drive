@@ -30,7 +30,8 @@ for(const view of ['chase','cockpit'] as const)test(`window surfaces remain stea
   await page.addStyleTag({content:'#hud,.header,#toast,.screen-shade,.radio-card{visibility:hidden!important}'});
   await page.keyboard.down('w');await page.evaluate(()=>window.__drive.advance(4));
   const histories=new Map<string,number[]>();let differences:number[]=[];const records:{change:number;id:string;frame:number;point:number[];previous:number[];current:number[]}[]=[];
-  for(let i=0;i<14;i++) {
+  // Follow more frames to keep enough clear samples as traffic crosses panes.
+  for(let i=0;i<24;i++) {
     await page.clock.runFor(17);
     const probes=await page.evaluate(()=>window.__drive.windowProbes());
     const png=await page.locator('#world').screenshot({path:`test-results/window-drive-${view}-${i}.png`});

@@ -1,3 +1,4 @@
+import {reflectedDeckGLSL} from './foundry-light';
 import { automotiveFinish } from './automotive-materials';
 import { freezeMeshTransforms } from './matrix-updates';
 import * as THREE from 'three';
@@ -15,6 +16,7 @@ export interface PlayerCarRig {
   scale: number; group: THREE.Group; wheels: THREE.Group[]; spins: THREE.Group[];
   steering: THREE.Group; wipers: THREE.Group[]; eye: THREE.Vector3;
   mirror: THREE.BufferGeometry; sideMirrors: THREE.BufferGeometry[];
+  worksLight?:THREE.Vector4;
   damage: { value: number }; paint: THREE.MeshPhysicalMaterial[];
   lamps: THREE.MeshStandardMaterial[]; headlamps: THREE.MeshStandardMaterial[];
   reverseLamps?:THREE.MeshStandardMaterial[];turnLamps?:THREE.MeshStandardMaterial[];
@@ -176,6 +178,7 @@ export function rigPlayerCar(source: THREE.Group, color: string): PlayerCarRig {
 
 /** Restore the authored canonical GT3 rig without rebuilding or rescaling its coachwork. */
 export function rigCanonicalPlayer(source: THREE.Group, color: string): PlayerCarRig {
+  const worksLight=new THREE.Vector4(0,0,0,0);
   const copy = source.clone(true), roots: THREE.Group[] = [];
   copy.traverse(o => { if (o.userData.playerRig) roots.push(o as THREE.Group); });
   const group = roots[0]; if (!group) throw new Error('Player prefab has no rig metadata');
@@ -197,6 +200,8 @@ export function rigCanonicalPlayer(source: THREE.Group, color: string): PlayerCa
         m.color.set(color); m.metalness = .72; m.roughness = .21; m.clearcoat = 1; m.clearcoatRoughness = .075; paint.push(m);
         m.onBeforeCompile = shader => {
           shader.uniforms.damageAmount = damage;
+          shader.uniforms.worksLight={value:worksLight};
+          shader.fragmentShader='uniform vec4 worksLight;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',reflectedDeckGLSL);
           shader.vertexShader = 'varying vec3 carSurface;\n' + shader.vertexShader;
           shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ncarSurface=position;');
           shader.fragmentShader = 'varying vec3 carSurface; uniform float damageAmount;\n' + shader.fragmentShader;
@@ -223,5 +228,5 @@ export function rigCanonicalPlayer(source: THREE.Group, color: string): PlayerCa
   return { group, scale: Number(group.userData.scale), eye: new THREE.Vector3().fromArray(group.userData.eye),
     wheels, spins, steering, wipers,
     mirror: mirrorGeometry('Mirror_Center'), sideMirrors: [mirrorGeometry('Mirror_Left'), mirrorGeometry('Mirror_Right')],
-    damage, paint, lamps, headlamps, reverseLamps,turnLamps,windows, unique, owned: [] };
+    worksLight,damage, paint, lamps, headlamps, reverseLamps,turnLamps,windows, unique, owned: [] };
 }

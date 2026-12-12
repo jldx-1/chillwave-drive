@@ -24,8 +24,10 @@ export class DriveCamera {
       this.position.y+=pose.height??0;this.camera.position.copy(this.position); this.focus.y = (rear ? 1.6 : eye.y)+(pose.height??0);
     } else {
       const portrait = Math.max(1, Math.min(1.65, .85 / this.camera.aspect));
-      const distance = (rear ? -1 : 1) * (7.5 + Math.abs(player.speed) * .025) * portrait;
-      this.position.set(pose.x - sin * distance, 3.25 + (portrait-1)*1.2 + Math.abs(player.speed) * .006, z + cos * distance);
+      // Keep the wider framing on phones and ease into the tighter driving shot.
+      const close=rear||portrait>1?0:THREE.MathUtils.smoothstep(Math.abs(player.speed),0,18);
+      const distance = (rear ? -1 : 1-.1*close) * (7.5 + Math.abs(player.speed) * .025) * portrait;
+      this.position.set(pose.x - sin * distance, 3.25-.15*close + (portrait-1)*1.2 + Math.abs(player.speed) * .006, z + cos * distance);
       this.focus.set(pose.x + sin * (rear ? -18 : 20), 1.05, z - cos * (rear ? -18 : 20));
       this.position.y+=pose.height??0;this.focus.y+=pose.height??0;
       // Keep the chase eye inside the traversable road envelope.

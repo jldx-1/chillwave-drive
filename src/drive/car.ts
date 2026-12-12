@@ -38,6 +38,7 @@ export class CarVisual {
   private sprung?: THREE.Group;
   private fleet?: FleetRig;
   private rainGlass?: RainGlass;
+  private contact?: THREE.Mesh<THREE.PlaneGeometry,THREE.MeshBasicMaterial>;
   private retired = false;
   private police = false;
   private signal = 0;
@@ -53,12 +54,19 @@ export class CarVisual {
       const canvas = document.createElement('canvas'); canvas.width = canvas.height = 64;
       const ctx = canvas.getContext('2d')!, gradient = ctx.createRadialGradient(32, 32, 8, 32, 32, 32);
       gradient.addColorStop(0, '#00000080'); gradient.addColorStop(1, '#00000000'); ctx.fillStyle = gradient; ctx.fillRect(0, 0, 64, 64);
+      for(const x of [12,52])for(const y of [17,47]){
+        const patch=ctx.createRadialGradient(x,y,1,x,y,6);
+        patch.addColorStop(0,'#000000cf');patch.addColorStop(1,'#00000000');
+        ctx.fillStyle=patch;ctx.fillRect(x-6,y-6,12,12);
+      }
       contactMaterial = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, depthWrite: false });
     }
     const spec = CYBER_VEHICLES[cyberModel(fleetKind(kind),model)];
     const contactGeometry = new THREE.PlaneGeometry(detailed ? 2.7 : spec.width * 1.25, detailed ? 5.8 : spec.length * 1.18);
     this.owned.push(contactGeometry);
-    const contact = new THREE.Mesh(contactGeometry, contactMaterial); contact.rotation.x = -Math.PI / 2; contact.position.y = .009; this.group.add(contact);
+    const contact = new THREE.Mesh(contactGeometry,detailed?contactMaterial.clone():contactMaterial);
+    if(detailed){this.contact=contact;this.ownedMaterials.push(contact.material);}
+    contact.rotation.x = -Math.PI / 2; contact.position.y = .009; this.group.add(contact);
     this.canvas.width = detailed ? 512 : 1; this.canvas.height = detailed ? 128 : 1;
     this.dashboard = new THREE.CanvasTexture(this.canvas); this.dashboard.colorSpace = THREE.SRGBColorSpace;
     const mirrorGeometry = new THREE.PlaneGeometry(.39, .13); this.owned.push(mirrorGeometry);
@@ -121,7 +129,7 @@ export class CarVisual {
     this.roll = agent.roll ?? 0; this.pitch = agent.pitch ?? 0; this.signal = agent.signal ?? 0;if(this.fleet)this.fleet.trailerAngle=agent.trailerAngle;if(this.model==='aegis')this.police=!!agent.emergency;
   }
   updateDashboard(speed: number, gear: number, rpm = 850): void {
-    const value = Math.round(Math.abs(speed) * MPS_TO_MPH) + ':' + gear + ':' + Math.floor(rpm / 200);
+    const value = Math.round(Math.abs(speed) * MPS_TO_MPH) + ':' + gear + ':' + Math.round(rpm / 100);
     if (value === this.dashValue || !this.detailed) return; this.dashValue = value;
     const ctx = this.canvas.getContext('2d')!;
     ctx.fillStyle='#09171b';ctx.fillRect(0,0,512,128);
@@ -134,6 +142,9 @@ export class CarVisual {
       ctx.fillStyle=i>=lit?'#274044':i<18?'#76dccb':'#ffb362';
       ctx.fillRect(26+i*19,12,15,11);
     }
+    ctx.textAlign='left';ctx.font='bold 17px monospace';ctx.fillStyle='#82c4cb';
+    ctx.fillText('NEBULA  /  XR',26,115);
+    ctx.fillText(Math.round(rpm/100)*100+' RPM',357,115);
     this.dashboard.needsUpdate=true;
   }
   animate(dt: number, time: number, speed: number, steer: number, braking: boolean, reduced = false, sheltered = false): void {
@@ -155,9 +166,15 @@ export class CarVisual {
     this.red.color.set(this.police && time % .6 < .3 ? '#ff253a' : '#20262c');
     this.blue.color.set(this.police && time % .6 >= .3 ? '#1675ff' : '#20262c');
   }
-  updatePlayer(vehicle: Vehicle, steadyCockpit = false): void {
+  updatePlayer(vehicle: Vehicle, steadyCockpit = false,fixture?:THREE.Vector4): void {
     this.boostPulse=vehicle.boostPulse;
+    if(this.contact){
+      const height=Math.max(0,this.group.position.y);
+      this.contact.position.y=.009-height;
+      this.contact.material.opacity=1-THREE.MathUtils.smoothstep(height,0,1.6);
+    }
     if (this.player) {
+      if(fixture)this.player.worksLight?.copy(fixture);
       this.player.damage.value = vehicle.damage / 100;
       this.player.headlamps.forEach(m => m.emissiveIntensity = vehicle.headlights ? VEHICLE_LAMPS.head : .02);
       this.sprung?.rotation.set(steadyCockpit?0:vehicle.pitch, 0, steadyCockpit?0:vehicle.roll);

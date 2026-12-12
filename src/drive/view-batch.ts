@@ -1,5 +1,40 @@
 import * as THREE from 'three';
 
+// Reorder opaque triangles once. A common camera-side interval then skips
+// whole runs of back faces before vertex shading, with no extra draw calls.
+function faceRanges(geometry:THREE.BufferGeometry) {
+  const index=geometry.index!,p=geometry.getAttribute('position');
+  const back:number[]=[],middle:number[]=[],top:number[]=[];
+  for(let i=0;i<index.count;i+=3){
+    const a=index.getX(i),b=index.getX(i+1),c=index.getX(i+2);
+    const x=p.getX(a),y=p.getY(a),z=p.getZ(a);
+    const dx=p.getX(b)-x,dy=p.getY(b)-y,dz=p.getZ(b)-z;
+    const ex=p.getX(c)-x,ey=p.getY(c)-y,ez=p.getZ(c)-z;
+    if(dz===0 && ez===0 && dx*ey-dy*ex<0)back.push(i);
+    else if(dy===0 && ey===0 && dz*ex-dx*ez>0)top.push(i);
+    else middle.push(i);
+  }
+  const z=(i:number)=>p.getZ(index.getX(i)),y=(i:number)=>p.getY(index.getX(i));
+  back.sort((a,b)=>z(a)-z(b));top.sort((a,b)=>y(a)-y(b));
+  const planes={back:Float32Array.from(back,z),top:Float32Array.from(top,y)};
+  const ordered=index.array.slice();
+  let at=0;
+  for(const list of [back,middle,top])for(const i of list){
+    ordered[at++]=index.getX(i);ordered[at++]=index.getX(i+1);ordered[at++]=index.getX(i+2);
+  }
+  index.array.set(ordered);
+  return planes;
+}
+function lowerBound(planes:Float32Array,value:number):number {
+  let a=0,b=planes.length;
+  while(a<b){
+    const mid=(a+b)>>>1;
+    if(planes[mid]<value)a=mid+1;
+    else b=mid;
+  }
+  return a;
+}
+
 interface CameraView {mesh:THREE.InstancedMesh<THREE.BufferGeometry,THREE.Material>;ids:Int32Array;count:number;capacity:number;revision:number}
 /** Sibling batches share a parent transform. Reuse the six clip planes for
  * that whole run of buildings, independently for the color and shadow passes. */
@@ -23,6 +58,7 @@ export class ViewBatch extends THREE.Group {
   readonly geometry:THREE.BufferGeometry;
   material:THREE.Material;
   shadowOnly=false;
+  readonly hiddenPlots:Uint8Array;
   boundingSphere:THREE.Sphere|null=null;
   boundingBox:THREE.Box3|null=null;
   private used=0;private allocated=0;private revision=0;
@@ -39,10 +75,18 @@ export class ViewBatch extends THREE.Group {
   private shadowMaterial?:THREE.MeshBasicMaterial;
   private static colorFrustum=new BatchFrustum();
   private static shadowFrustum=new BatchFrustum();
+  private ranges?:ReturnType<typeof faceRanges>;
+  /** Only axis-aligned plots with positive scales, opaque and undisplaced. */
+  optimizePlotFaces():void {
+    const m=this.material;
+    if(m instanceof THREE.MeshStandardMaterial && !m.transparent && !m.displacementMap &&
+       m.side===THREE.FrontSide && this.geometry.index && this.geometry.index.count>=900)
+      this.ranges=faceRanges(this.geometry);
+  }
   private directFrustum=new BatchFrustum();
   private sphere=new THREE.Sphere();private scratchMatrix=new THREE.Matrix4();private box=new THREE.Box3();
   constructor(geometry:THREE.BufferGeometry,material:THREE.Material,readonly maxInstanceCount=256) {
-    super();this.geometry=geometry.clone();geometry.dispose();this.material=material;
+    super();this.hiddenPlots=new Uint8Array(maxInstanceCount);this.geometry=geometry.clone();geometry.dispose();this.material=material;
     this.geometry.computeBoundingSphere();this.geometry.computeBoundingBox();this.sourceSphere=this.geometry.boundingSphere!.clone();
     this.geometry.boundingBox!.getSize(this.halfSize).multiplyScalar(.5);
     this.extents=new Float32Array(maxInstanceCount*3);
@@ -123,6 +167,7 @@ export class ViewBatch extends THREE.Group {
     clip.update(camera,this.matrixWorld);
     const matrix=clip.view.elements;this.list.length=0;
     instances: for(let i=0;i<this.used;i++) {
+      if(key!==5&&this.hiddenPlots[i])continue;
       const at=i*4,x=this.bounds[at],y=this.bounds[at+1],z=this.bounds[at+2],radius=this.bounds[at+3];
       const offset=i*3,ex=this.extents[offset],ey=this.extents[offset+1],ez=this.extents[offset+2];
       for(const plane of clip.frustum.planes){
@@ -131,6 +176,22 @@ export class ViewBatch extends THREE.Group {
       }
       const record=this.records[i];record.z=-(matrix[2]*x+matrix[6]*y+matrix[10]*z+matrix[14]);this.list.push(record);
     }
+    if(this.ranges && key!==5 && this.list.length && camera instanceof THREE.PerspectiveCamera){
+      // All procedural buildings share a translation-only parent. Use the
+      // least restrictive cut over every submitted instance, per pass.
+      const eyeY=camera.matrixWorld.elements[13]-this.matrixWorld.elements[13];
+      const eyeZ=camera.matrixWorld.elements[14]-this.matrixWorld.elements[14];
+      let maxY=-Infinity,minZ=Infinity;
+      for(const item of this.list){
+        const k=item.index*16;
+        maxY=Math.max(maxY,(eyeY-this.transforms[k+13])/this.transforms[k+5]);
+        minZ=Math.min(minZ,(eyeZ-this.transforms[k+14])/this.transforms[k+10]);
+      }
+      const {back,top}=this.ranges;
+      const first=lowerBound(back,minZ-.01)*3;
+      const last=this.geometry.index!.count-(top.length-lowerBound(top,maxY+.01))*3;
+      view.mesh.geometry.setDrawRange(first,last-first);
+    }else view.mesh.geometry.setDrawRange(0,Infinity);
     this.list.sort(this.material.transparent?(a,b)=>b.z-a.z:(a,b)=>a.z-b.z);
     this.submissions.set(camera,this.list.length);view.mesh.matrixWorld.copy(this.matrixWorld);view.mesh.material=key===5?this.shadowOnlyMaterial():this.material;
     let changed=view.revision!==this.revision||view.count!==this.list.length;

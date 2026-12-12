@@ -308,7 +308,11 @@ function lighting(p:VehicleParts,lod:number):void {
     for(const x of [.511,.729]){
       const u=x/column(rear,1),z=warpZ(rear,u)+.016,y=.688+.009*u,angle=side*.17;
       p.shape(lod===2?'trim':'carbon',backing,side*x,y,z+.002,.105,.105,1,0,angle);
-      if(lod<2)p.shape('trim',bezel,side*x,y,z+.004,.098,.098,.098,0,angle);
+      if(lod<2){
+        p.shape('trim',bezel,side*x,y,z+.004,.098,.098,.098,0,angle);
+        p.shape('metal',bezel,side*x,y,z+.009,.054,.054,.054,0,angle);
+        p.shape('lens',backing,side*x,y,z+.018,.067,.067,1,0,angle);
+      }
       p.shape('brake',ring,side*x,y,z+.015,.079,.079,.079,0,angle);
     }
     if(lod<2){
@@ -324,7 +328,7 @@ function lighting(p:VehicleParts,lod:number):void {
   const bore=new THREE.CircleGeometry(.061,segments);
   for(const [x,y,z] of COBALT_EXHAUSTS){
     p.shape('metal',tip,x,y,z,1,1,1,Math.PI/2);
-    p.shape('trim',bore,x,y,z-.08);
+    p.shape('rubber',bore,x,y,z-.077);
   }
   tip.dispose();bore.dispose();
 }
